@@ -13,12 +13,15 @@ import androidx.test.core.app.ApplicationProvider;
 import com.megatech.fms.FMSApplication;
 import com.megatech.fms.model.ReceiptModel;
 import com.megatech.fms.model.TruckModel;
+import com.megatech.fms.model.UserModel;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+
+import java.util.Collections;
 
 /**
  * Phiếu của xe khác tải từ server phải dựng được ZPL y như phiếu trong máy.
@@ -147,5 +150,95 @@ public class ReceiptReprintZplTest {
 
         assertEquals("36050VCT", back.getNumber());
         assertEquals("/cache/reprint_signatures/36050VCT_BUYER.jpg", back.getSignaturePath());
+    }
+
+    /**
+     * In lại ở menu Hoá đơn là in hộ: ô người bán phải ghi người TẠO phiếu.
+     *
+     * <p>Chủ dự án chốt ngày 2026-09-28. Server không trả người tạo phiếu, nên phiếu tải từ
+     * server phải để trống danh tính — không được lấy người đang đăng nhập (USER_ID 5) điền vào.
+     * Tên công ty ở đầu phiếu vẫn giữ.
+     */
+    @Test
+    public void phieuTuServerKhongLayNguoiDangDangNhapLamNguoiBan() {
+        ReceiptModel back = ReceiptModel.fromJson(fromServer().toJson());
+
+        assertTrue("phiếu server không được mang người đang đăng nhập làm người tạo",
+                back.getCreator() == null || back.getCreator().getUserId() <= 0);
+        assertTrue("đầu phiếu vẫn phải có tên công ty",
+                back.createThermalText().contains("SKYPEC"));
+    }
+
+    /**
+     * Phiếu trong máy mang người tạo (JSON "User"): người khác đăng nhập in hộ, qua Intent,
+     * vẫn phải ra đúng người tạo.
+     */
+    @Test
+    public void phieuTrongMayGiuDungNguoiTaoKhiNguoiKhacInHo() {
+        String local = SERVER_JSON.replace("{\"Id\":1813107,",
+                "{\"User\":{\"UserId\":77,\"UserName\":\"201401001\",\"InvoiceName\":\"Skypec\"},"
+                        + "\"Id\":1813107,");
+
+        ReceiptModel back = ReceiptModel.fromJson(ReceiptModel.fromJson(local).toJson());
+
+        assertEquals("người tạo phiếu phải giữ nguyên, không bị thay bằng người in hộ",
+                77, back.getCreator().getUserId());
+        assertEquals("201401001", back.getCreator().getUserName());
+
+        back.resolveSellerIdentity(Collections.singletonList(user(77, "Nguyễn Bá Ngọc")));
+        String zpl = back.createThermalText();
+        assertTrue(zpl.contains("^FDNguyễn Bá Ngọc^FS"));
+        assertTrue(zpl.contains("^FD201401001^FS"));
+    }
+
+    /**
+     * Server trả người tạo (phản hồi server 29-09-2026, mục 8): phiếu tải về, người khác in
+     * hộ qua Intent, vẫn in đúng họ tên + mã NV người tạo.
+     */
+    @Test
+    public void serverTraNguoiTaoThiInDungNguoiTaoKhiInHo() {
+        String json = SERVER_JSON.replace("{\"Id\":1813107,", "{\"Id\":1813107,"
+                + "\"CreatorUserId\":77,\"CreatorUserName\":\"201401001\","
+                + "\"CreatorFullName\":\"Nguyễn Bá Ngọc\",");
+        ReceiptModel model = new ReceiptAPI().gson.fromJson(json, ReceiptModel.class);
+        ReceiptReprint.normalizeForPrint(model);
+        ReceiptModel back = ReceiptModel.fromJson(model.toJson());
+
+        back.resolveSellerIdentity(Collections.singletonList(user(5, "Người Đang Đăng Nhập")));
+        String zpl = back.createThermalText();
+
+        assertTrue("phải in họ tên người tạo", zpl.contains("^FDNguyễn Bá Ngọc^FS"));
+        assertTrue("phải in mã NV người tạo", zpl.contains("^FD201401001^FS"));
+        assertFalse("không được in người đang đăng nhập", zpl.contains("Người Đang Đăng Nhập"));
+    }
+
+    /** Server trả Id + mã NV nhưng thiếu họ tên: tra danh sách người dùng trong máy. */
+    @Test
+    public void serverThieuHoTenThiTraDanhSachTrongMay() {
+        String json = SERVER_JSON.replace("{\"Id\":1813107,",
+                "{\"Id\":1813107,\"CreatorUserId\":77,\"CreatorUserName\":\"201401001\",");
+        ReceiptModel model = new ReceiptAPI().gson.fromJson(json, ReceiptModel.class);
+        ReceiptReprint.normalizeForPrint(model);
+
+        model.resolveSellerIdentity(Collections.singletonList(user(77, "Nguyễn Bá Ngọc")));
+
+        assertTrue(model.createThermalText().contains("^FDNguyễn Bá Ngọc^FS"));
+    }
+
+    /** Phiếu cũ: server không có ba trường Creator* — để trống, không lấy người in hộ. */
+    @Test
+    public void phieuCuServerKhongCoNguoiTaoThiDeTrong() {
+        ReceiptModel model = fromServer();
+
+        model.resolveSellerIdentity(Collections.singletonList(user(5, "Người Đang Đăng Nhập")));
+
+        assertFalse(model.createThermalText().contains("Người Đang Đăng Nhập"));
+    }
+
+    private static UserModel user(int id, String name) {
+        UserModel u = new UserModel();
+        u.setId(id);
+        u.setName(name);
+        return u;
     }
 }

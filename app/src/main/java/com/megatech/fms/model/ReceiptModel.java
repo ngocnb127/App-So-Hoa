@@ -484,6 +484,33 @@ public class ReceiptModel extends BaseModel {
     }
 
     UserInfo user = FMSApplication.getApplication().getUser();
+
+    /**
+     * Người đăng nhập lúc TẠO phiếu — người bán ký trên phiếu.
+     *
+     * <p>Lưu cùng phiếu trong máy (JSON "User") nên in lại vẫn ra đúng người tạo, kể cả khi
+     * người khác đang đăng nhập và in hộ. {@code null} hoặc {@code userId <= 0} là không rõ.
+     */
+    public UserInfo getCreator() {
+        return user;
+    }
+
+    public void setCreator(UserInfo creator) {
+        if (creator != null) user = creator;
+    }
+
+    /**
+     * Phiếu tải từ server không có khối "User", nên Gson để nguyên giá trị khởi tạo của
+     * {@link #user} — tức người ĐANG đăng nhập. In như vậy là ghi tên người in hộ vào ô người
+     * bán. Bỏ danh tính, chỉ giữ tên công ty/MST/địa chỉ cho phần đầu phiếu; người tạo thật
+     * lấy từ {@code CreatorUserId/UserName/FullName} server trả.
+     */
+    public void forgetCreator() {
+        UserInfo company = user == null ? new UserInfo() : user;
+        user = new UserInfo(0, "", "", 0, company.getAirport(), company.getAddress(),
+                company.getTaxCode(), company.getInvoiceName(), company.getAirportId());
+    }
+
     TruckModel setting = FMSApplication.getApplication().getSetting();
     /** Chiều cao ảnh chữ ký khi nạp vào máy in (xem ZebraWorker.storeImage). */
     private static final int SIGNATURE_HEIGHT = 200;
@@ -606,6 +633,7 @@ public class ReceiptModel extends BaseModel {
      * <p>Mỗi loại thiết bị chỉ in đúng một số của nó. Cả hai số vẫn được lưu trong mẻ để
      * đối chiếu, nhưng phiếu chỉ in số mà nhân viên dùng.
      *
+     * @param height đáy khối chữ ký người bán (xem {@link #appendSellerSignature})
      * @return chiều cao sau khi in
      */
     private int appendDeviceNumbers(StringBuilder builder, int height) {
@@ -619,7 +647,7 @@ public class ReceiptModel extends BaseModel {
 
         if (isBlank(value)) return height;
 
-        height += SIGNATURE_HEIGHT + ONE_CM_DOTS;
+        height += ONE_CM_DOTS;
         // 18 dot ở 203 dpi chỉ còn ~2,2 mm: nét chữ mảnh hơn một chấm nên đứt quãng khi
         // nung, đọc ra mờ. 22 dot là mức nhỏ nhất còn ăn chắc mặt giấy.
         builder.append("^CFZ,22\n")
@@ -627,6 +655,34 @@ public class ReceiptModel extends BaseModel {
                 .append("^FB600,1,0,C,0^FD").append(label).append(": ")
                 .append(value.trim()).append("^FS\n");
         return height + 30;
+    }
+
+    /**
+     * Khối chữ ký SKYPEC: nhãn "Seller", ảnh chữ ký, rồi họ tên và mã nhân viên người tạo
+     * phiếu — tất cả căn giữa.
+     *
+     * <p>Họ tên in ở ĐÁY vùng dành cho ảnh chữ ký (cao {@link #SIGNATURE_HEIGHT}) kể cả khi
+     * chưa ký, để tờ phiếu luôn nói ai là người bán và chỗ ký tay vẫn còn nguyên. Dòng nào
+     * trống thì bỏ, không in dòng rỗng.
+     *
+     * @param height toạ độ y của nhãn "Seller"
+     * @return đáy khối chữ ký
+     */
+    static int appendSellerSignature(StringBuilder builder, int height, boolean hasSignature,
+                                     String fullName, String employeeCode) {
+        builder.append("^FO0,").append(height).append("^FB600,1,0,C,0^FDSeller^FS");
+        if (hasSignature) {
+            height += 20;
+            builder.append("^FO150,").append(height).append("^XGE:SELLER.GRF,1,1^FS");
+        }
+        height += SIGNATURE_HEIGHT;
+        for (String line : new String[]{fullName, employeeCode}) {
+            if (isBlank(line)) continue;
+            builder.append("^FO0,").append(height)
+                    .append("^FB600,1,0,C,0^FD").append(line.trim()).append("^FS\n");
+            height += 30;
+        }
+        return height;
     }
 
     public String createThermalText() {
@@ -764,12 +820,8 @@ public class ReceiptModel extends BaseModel {
             builder.append("^FO150," + height + "^XGE:BUYER.GRF,1,1^FS");
         }
         height += 200;
-        builder.append("^FO0," + height + "^FB600,1,0,C,0^FDSeller^FS");
-
-        if (sellerSignaturePath != null) {
-            height += 20;
-            builder.append("^FO150," + height + "^XGE:SELLER.GRF,1,1^FS");
-        }
+        height = appendSellerSignature(builder, height, sellerSignaturePath != null,
+                sellerFullName, sellerEmployeeCode);
 
 //        String qrData = String.format(Locale.US,
 //                "{\"number\":\"%s\",\"gallon\":%.0f,\"volume\":%.0f,\"weight\":%.0f}",
@@ -958,12 +1010,8 @@ public class ReceiptModel extends BaseModel {
             builder.append("^FO150," + height + "^XGE:BUYER.GRF,1,1^FS");
         }
         height += 200;
-        builder.append("^FO0," + height + "^FB600,1,0,C,0^FDSeller^FS");
-
-        if (sellerSignaturePath != null) {
-            height += 20;
-            builder.append("^FO150," + height + "^XGE:SELLER.GRF,1,1^FS");
-        }
+        height = appendSellerSignature(builder, height, sellerSignaturePath != null,
+                sellerFullName, sellerEmployeeCode);
 
         height = appendDeviceNumbers(builder, height);
 
@@ -1348,6 +1396,78 @@ public class ReceiptModel extends BaseModel {
     private String pdfPath;
     private String signaturePath;
     private String sellerSignaturePath;
+
+    /**
+     * Họ tên và mã nhân viên của người tạo phiếu ({@link #getCreator()}), in dưới ảnh chữ ký
+     * SKYPEC.
+     *
+     * <p>{@code transient}: chỉ để in, gán ngay trước lúc dựng ZPL (xem
+     * {@code ZebraWorker}), không lưu cùng phiếu và không gửi lên server.
+     */
+    private transient String sellerFullName;
+    private transient String sellerEmployeeCode;
+
+    public void setSellerIdentity(String fullName, String employeeCode) {
+        this.sellerFullName = fullName;
+        this.sellerEmployeeCode = employeeCode;
+    }
+
+    /**
+     * Người tạo phiếu do SERVER trả ({@code GET api/receipts/{id}} và {@code by-number}), lấy
+     * từ khối "User" app gửi lúc tạo phiếu (docs/YEUCAU-SERVER-NGUOI-TAO-PHIEU.md). Phiếu cũ
+     * chưa có thì server bỏ hẳn ba trường, đọc ra {@code null}.
+     *
+     * <p>Không transient: phiếu in lại đi qua Intent dưới dạng JSON. Phiếu tạo trong máy để
+     * {@code null} nên Gson không gửi chúng lên server.
+     */
+    private Integer creatorUserId;
+    private String creatorUserName;
+    private String creatorFullName;
+
+    public Integer getCreatorUserId() {
+        return creatorUserId;
+    }
+
+    public String getCreatorUserName() {
+        return creatorUserName;
+    }
+
+    public String getCreatorFullName() {
+        return creatorFullName;
+    }
+
+    /**
+     * Chốt họ tên + mã NV in dưới chữ ký SKYPEC theo NGƯỜI TẠO PHIẾU, không theo người đang
+     * đăng nhập — in lại ở menu Hoá đơn thường là in hộ.
+     *
+     * <p>Thứ tự: người tạo server trả (phiếu tải về), rồi người tạo lưu cùng phiếu trong máy
+     * ({@link #getCreator()}). Họ tên server không có thì tra {@code users} (danh sách người
+     * dùng lưu trong máy, chạy offline). Không rõ người tạo thì để trống, không đoán.
+     */
+    public void resolveSellerIdentity(List<UserModel> users) {
+        int userId = 0;
+        String code = null;
+        String fullName = null;
+        if (creatorUserId != null && creatorUserId > 0) {
+            userId = creatorUserId;
+            code = creatorUserName;
+            fullName = creatorFullName;
+        } else if (user != null && user.getUserId() > 0) {
+            userId = user.getUserId();
+            code = user.getUserName();
+        }
+        if (userId <= 0) {
+            setSellerIdentity(null, null);
+            return;
+        }
+        if (isBlank(fullName) && users != null)
+            for (UserModel item : users)
+                if (item != null && item.getId() != null && item.getId() == userId) {
+                    fullName = item.getName();
+                    break;
+                }
+        setSellerIdentity(fullName, code);
+    }
 
     public String getPdfPath() {
         return pdfPath;

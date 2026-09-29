@@ -252,6 +252,8 @@ public final class ReceiptReprint {
         if (model.getAircraftCode() == null) model.setAircraftCode("");
         if (model.getQualityNo() == null) model.setQualityNo("");
         if (model.getItems() == null) model.setItems(new java.util.ArrayList<>());
+        // Không được in tên người đang in hộ vào ô người bán; người tạo lấy từ Creator* server trả.
+        model.forgetCreator();
     }
 
     static String safeFileName(String number) {

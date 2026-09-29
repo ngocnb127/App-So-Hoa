@@ -16,6 +16,7 @@ import com.megatech.fms.model.BM7501Model;
 import com.megatech.fms.model.ReceiptItemModel;
 import com.megatech.fms.model.ReceiptModel;
 import com.megatech.fms.model.TruckModel;
+import com.megatech.fms.model.UserModel;
 import com.zebra.sdk.comm.BluetoothConnection;
 import com.zebra.sdk.comm.Connection;
 import com.zebra.sdk.printer.ZebraPrinter;
@@ -28,6 +29,7 @@ import com.zebra.sdk.printer.discovery.DiscoveryHandler;
 
 import java.io.File;
 import java.util.Date;
+import java.util.List;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import java.util.Set;
@@ -550,6 +552,7 @@ public class ZebraWorker {
 
             openConnection();
             if (!preparePrinter()) return;
+            fillSellerIdentity(receiptModel);
             String zpl = receiptModel.isReturn()? receiptModel.createReturnThermalText(): receiptModel.createThermalText();
 
             if (receiptModel.getSignaturePath() != null) {
@@ -584,6 +587,21 @@ public class ZebraWorker {
         }
 
     }
+    /**
+     * Họ tên + mã nhân viên in dưới chữ ký SKYPEC — xem
+     * {@link ReceiptModel#resolveSellerIdentity}. Tra danh sách người dùng lỗi thì vẫn in, chỉ
+     * thiếu dòng họ tên: không được để một dòng chữ làm hỏng cả tờ phiếu.
+     */
+    private static void fillSellerIdentity(ReceiptModel receiptModel) {
+        List<UserModel> users = null;
+        try {
+            users = DataHelper.getUsers();
+        } catch (Exception ex) {
+            Logger.appendLog("ZEBRA ERROR", "fillSellerIdentity: " + ex.getMessage());
+        }
+        receiptModel.resolveSellerIdentity(users);
+    }
+
     /** Ghi trên luồng in, đọc cả ở nơi khác (ví dụ canh hạn mở kết nối) nên phải volatile. */
     volatile Connection con;
     public void print(String zpl) {

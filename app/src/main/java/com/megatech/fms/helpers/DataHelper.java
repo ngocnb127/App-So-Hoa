@@ -1258,6 +1258,9 @@ public class DataHelper {
                         newData.setPdfPath(itemData.getPdfPath());
                         newData.setSignaturePath(itemData.getSignaturePath());
                         newData.setSellerSignaturePath(itemData.getSellerSignaturePath());
+                        // Server không trả người tạo phiếu: giữ lại, nếu không bản trong máy sẽ
+                        // mang người đang đăng nhập lúc đẩy (đẩy sau đổi ca là sai người bán).
+                        newData.setCreator(itemData.getCreator());
                         newData.setSignImageString(null);
                         newData.setPdfImageString(null);
 
