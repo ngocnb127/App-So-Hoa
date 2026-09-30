@@ -500,6 +500,19 @@ public class ReceiptModel extends BaseModel {
     }
 
     /**
+     * Người ký bán được chọn khi tài khoản đăng nhập không phải lái xe/thợ bơm của mẻ (xem
+     * {@code SellerSignerPolicy}). Ghi vào khối "User" — server lấy khối này làm
+     * {@code CreatorUserId}, nên in lại ở máy khác vẫn ra đúng người ký. Tên công ty/MST/địa
+     * chỉ ở đầu phiếu giữ theo tài khoản đăng nhập.
+     */
+    public void setSellerAccount(int userId, String userName) {
+        UserInfo company = user == null ? new UserInfo() : user;
+        user = new UserInfo(userId, userName == null ? "" : userName, "", 0,
+                company.getAirport(), company.getAddress(), company.getTaxCode(),
+                company.getInvoiceName(), company.getAirportId());
+    }
+
+    /**
      * Phiếu tải từ server không có khối "User", nên Gson để nguyên giá trị khởi tạo của
      * {@link #user} — tức người ĐANG đăng nhập. In như vậy là ghi tên người in hộ vào ô người
      * bán. Bỏ danh tính, chỉ giữ tên công ty/MST/địa chỉ cho phần đầu phiếu; người tạo thật
@@ -658,7 +671,7 @@ public class ReceiptModel extends BaseModel {
     }
 
     /**
-     * Khối chữ ký SKYPEC: nhãn "Seller", ảnh chữ ký, rồi họ tên và mã nhân viên người tạo
+     * Khối chữ ký SKYPEC: nhãn "Seller", ảnh chữ ký, rồi họ tên và "(mã nhân viên)" người ký
      * phiếu — tất cả căn giữa.
      *
      * <p>Họ tên in ở ĐÁY vùng dành cho ảnh chữ ký (cao {@link #SIGNATURE_HEIGHT}) kể cả khi
@@ -676,7 +689,8 @@ public class ReceiptModel extends BaseModel {
             builder.append("^FO150,").append(height).append("^XGE:SELLER.GRF,1,1^FS");
         }
         height += SIGNATURE_HEIGHT;
-        for (String line : new String[]{fullName, employeeCode}) {
+        String code = isBlank(employeeCode) ? null : "(" + employeeCode.trim() + ")";
+        for (String line : new String[]{fullName, code}) {
             if (isBlank(line)) continue;
             builder.append("^FO0,").append(height)
                     .append("^FB600,1,0,C,0^FD").append(line.trim()).append("^FS\n");
@@ -1460,10 +1474,12 @@ public class ReceiptModel extends BaseModel {
             setSellerIdentity(null, null);
             return;
         }
-        if (isBlank(fullName) && users != null)
+        if (users != null)
             for (UserModel item : users)
                 if (item != null && item.getId() != null && item.getId() == userId) {
-                    fullName = item.getName();
+                    if (isBlank(fullName)) fullName = item.getName();
+                    // Người ký được chọn không phải tài khoản đăng nhập: mã NV lấy từ danh sách.
+                    if (isBlank(code)) code = item.getUserName();
                     break;
                 }
         setSellerIdentity(fullName, code);

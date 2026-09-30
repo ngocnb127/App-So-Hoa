@@ -8,6 +8,19 @@ public class UserModel extends BaseModel {
     private  String fullName;
     private String displayName;
     private  String name;
+    /**
+     * Tên đăng nhập = mã nhân viên, in dưới chữ ký SKYPEC. {@code api/users} chưa trả trường
+     * này (đo 2026-09-30) — có thì app dùng ngay, chưa có thì phiếu chỉ in họ tên.
+     */
+    private String userName;
+
+    public String getUserName() {
+        return userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+    }
 
 
     public void setId(int id) {

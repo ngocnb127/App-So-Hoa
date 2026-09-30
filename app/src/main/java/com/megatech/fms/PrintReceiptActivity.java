@@ -43,6 +43,7 @@ import com.megatech.fms.helpers.ImageUtil;
 import com.megatech.fms.helpers.LCRReader;
 import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.helpers.PrintWorker;
+import com.megatech.fms.helpers.SellerSignerPolicy;
 import com.megatech.fms.helpers.SignatureCache;
 import com.megatech.fms.helpers.ZebraWorker;
 import com.megatech.fms.model.LCRDataModel;
@@ -651,6 +652,16 @@ public class PrintReceiptActivity extends UserBaseActivity implements View.OnCli
         }
     }
 
+    /**
+     * Người ký bán của phiếu: người được chọn ở {@link #ensureSellerSigner}, mặc định là tài
+     * khoản đăng nhập. Chữ ký lưu tạm của người bán gắn theo người này, để lần sau không mời tài
+     * khoản đăng nhập dùng lại chữ ký của người khác.
+     */
+    private int sellerUserId() {
+        com.megatech.fms.model.UserInfo seller = model == null ? null : model.getCreator();
+        return seller != null && seller.getUserId() > 0 ? seller.getUserId() : currentUserId();
+    }
+
     private File pictureDir() {
         return getExternalFilesDir(Environment.DIRECTORY_PICTURES);
     }
@@ -675,7 +686,7 @@ public class PrintReceiptActivity extends UserBaseActivity implements View.OnCli
             File dir = pictureDir();
             if (dir == null) return signaturePath;
             File target = new File(dir,
-                    SignatureCache.fileName(flightKey, buyer, currentUserId()));
+                    SignatureCache.fileName(flightKey, buyer, buyer ? currentUserId() : sellerUserId()));
             if (target.exists() && !target.delete()) return signaturePath;
             if (!source.renameTo(target)) return signaturePath;
             writeSignatureMeta(dir, flightKey);
@@ -859,6 +870,95 @@ public class PrintReceiptActivity extends UserBaseActivity implements View.OnCli
         }
     }
 
+    /** Đã hỏi (hoặc không cần hỏi) người ký bán cho phiếu này — mỗi phiếu chỉ hỏi một lần. */
+    private boolean sellerSignerChecked = false;
+
+    /**
+     * Tài khoản đăng nhập không phải lái xe/thợ bơm của mẻ ⇒ cảnh báo, cho chọn đúng người ký
+     * bán (xem {@link SellerSignerPolicy}).
+     *
+     * <p>KHÔNG chặn: bấm "Bỏ qua" hay đóng hộp thoại đều đi tiếp và in theo tài khoản đăng nhập
+     * như cũ. Không hỏi khi in lại — phiếu đã mang người ký của nó.
+     */
+    private void ensureSellerSigner(Runnable next) {
+        if (reprint || sellerSignerChecked || model == null) {
+            next.run();
+            return;
+        }
+        final com.megatech.fms.model.UserInfo login = FMSApplication.getApplication().getUser();
+        final int truckId = FMSApplication.getApplication().getTruckId();
+        if (login == null
+                || !SellerSignerPolicy.needsConfirmation(login.getUserId(), model.getItems(), truckId)) {
+            sellerSignerChecked = true;
+            next.run();
+            return;
+        }
+        // Danh sách người dùng đọc từ Room: không được chạy trên luồng giao diện.
+        new Thread(() -> {
+            List<com.megatech.fms.model.UserModel> users = null;
+            try {
+                users = DataHelper.getUsers();
+            } catch (Exception ex) {
+                Logger.appendLog("RECEIPT", "SELLER_USERS_FAILED " + ex.getMessage());
+            }
+            final List<SellerSignerPolicy.Candidate> candidates =
+                    SellerSignerPolicy.candidates(login, model.getItems(), truckId, users);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showSellerSignerDialog(login, candidates, next);
+            });
+        }, "seller-signer").start();
+    }
+
+    private void showSellerSignerDialog(com.megatech.fms.model.UserInfo login,
+                                        List<SellerSignerPolicy.Candidate> candidates,
+                                        Runnable next) {
+        String[] labels = new String[candidates.size()];
+        StringBuilder assigned = new StringBuilder();
+        for (int i = 0; i < candidates.size(); i++) {
+            SellerSignerPolicy.Candidate c = candidates.get(i);
+            String role = c.role == SellerSignerPolicy.Role.DRIVER ? "Lái xe"
+                    : c.role == SellerSignerPolicy.Role.OPERATOR ? "Thợ bơm"
+                    : "Tài khoản đăng nhập";
+            labels[i] = c.name + (c.code.isEmpty() ? "" : " (" + c.code + ")") + " — " + role;
+            if (c.role != SellerSignerPolicy.Role.LOGIN) assigned.append(c.userId).append(',');
+        }
+        final String logBase = "SELLER_MISMATCH num=" + model.getNumber()
+                + " login=" + login.getUserId() + " assigned=" + assigned;
+        final boolean[] chosen = {false};
+        new AlertDialog.Builder(this)
+                .setTitle("Tài khoản đăng nhập không có trong phân công mẻ — chọn người ký bán")
+                .setItems(labels, (dialog, which) -> {
+                    chosen[0] = true;
+                    applySellerSigner(candidates.get(which), login);
+                    Logger.appendLog("RECEIPT", logBase + " chosen=" + candidates.get(which).userId);
+                })
+                .setNegativeButton("Bỏ qua", null)
+                .setOnDismissListener(dialog -> {
+                    if (!chosen[0]) Logger.appendLog("RECEIPT", logBase + " SKIPPED");
+                    sellerSignerChecked = true;
+                    next.run();
+                })
+                .show();
+    }
+
+    private void applySellerSigner(SellerSignerPolicy.Candidate c,
+                                   com.megatech.fms.model.UserInfo login) {
+        if (c.role == SellerSignerPolicy.Role.LOGIN) return;
+        model.setSellerAccount(c.userId, c.code);
+        // Chữ ký người bán đang có (dùng lại từ lưu tạm) là của tài khoản đăng nhập, không phải
+        // của người vừa chọn: bỏ đi để người ký thật ký lại, không in tên người này dưới chữ ký
+        // người khác.
+        if (model.getSellerSignaturePath() != null) {
+            model.setSellerSignaturePath(null);
+            Button btn = findViewById(R.id.btnSellerSign);
+            if (btn != null) btn.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            Toast.makeText(this, "Chữ ký người bán cũ không phải của " + c.name
+                    + " — vui lòng ký lại.", Toast.LENGTH_LONG).show();
+        }
+        if (binding != null) binding.invalidateAll();
+    }
+
     private final int SELLER_SIGNATURE = 445;
     private final int BUYER_SIGNATURE = 446;
 
@@ -885,7 +985,7 @@ public class PrintReceiptActivity extends UserBaseActivity implements View.OnCli
                 openSave();  // ← Không check device, cho phép save bình thường
                 break;
             case R.id.btnPrint:
-                print();
+                ensureSellerSigner(this::print);
                 break;
             case R.id.btnTechlog:
                 m_Title = getString(R.string.input_techlog);
@@ -896,8 +996,10 @@ public class PrintReceiptActivity extends UserBaseActivity implements View.OnCli
                 showEditDialog(R.id.receipt_number, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, ".*", false);
                 break;
             case R.id.btnSign:
+                openSignature(true);
+                break;
             case R.id.btnSellerSign:
-                openSignature(id == R.id.btnSign);
+                ensureSellerSigner(() -> openSignature(false));
                 break;
 
             case R.id.receipt_defueling_number:

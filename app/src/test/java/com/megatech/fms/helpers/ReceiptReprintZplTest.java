@@ -188,7 +188,7 @@ public class ReceiptReprintZplTest {
         back.resolveSellerIdentity(Collections.singletonList(user(77, "Nguyễn Bá Ngọc")));
         String zpl = back.createThermalText();
         assertTrue(zpl.contains("^FDNguyễn Bá Ngọc^FS"));
-        assertTrue(zpl.contains("^FD201401001^FS"));
+        assertTrue(zpl.contains("^FD(201401001)^FS"));
     }
 
     /**
@@ -208,7 +208,7 @@ public class ReceiptReprintZplTest {
         String zpl = back.createThermalText();
 
         assertTrue("phải in họ tên người tạo", zpl.contains("^FDNguyễn Bá Ngọc^FS"));
-        assertTrue("phải in mã NV người tạo", zpl.contains("^FD201401001^FS"));
+        assertTrue("phải in mã NV người tạo", zpl.contains("^FD(201401001)^FS"));
         assertFalse("không được in người đang đăng nhập", zpl.contains("Người Đang Đăng Nhập"));
     }
 
@@ -233,6 +233,28 @@ public class ReceiptReprintZplTest {
         model.resolveSellerIdentity(Collections.singletonList(user(5, "Người Đang Đăng Nhập")));
 
         assertFalse(model.createThermalText().contains("Người Đang Đăng Nhập"));
+    }
+
+    /**
+     * Người ký bán được chọn (không phải tài khoản đăng nhập) phải đi theo phiếu qua JSON và in
+     * dưới chữ ký; đầu phiếu vẫn là tên công ty của tài khoản đăng nhập.
+     */
+    @Test
+    public void nguoiKyDuocChonInDuoiChuKyVaGiuQuaJson() {
+        ReceiptModel model = fromServer();
+        model.setSellerAccount(435, "");
+        ReceiptModel back = ReceiptModel.fromJson(model.toJson());
+
+        UserModel lam = user(435, "Lê Xuân Lâm");
+        lam.setUserName("200601012");
+        back.resolveSellerIdentity(java.util.Arrays.asList(user(5, "Người Đang Đăng Nhập"), lam));
+        String zpl = back.createThermalText();
+
+        assertEquals(435, back.getCreator().getUserId());
+        assertTrue(zpl.contains("^FDLê Xuân Lâm^FS"));
+        assertTrue("mã NV lấy từ danh sách người dùng", zpl.contains("^FD(200601012)^FS"));
+        assertFalse(zpl.contains("Người Đang Đăng Nhập"));
+        assertTrue("đầu phiếu vẫn phải có tên công ty", zpl.contains("SKYPEC"));
     }
 
     private static UserModel user(int id, String name) {
