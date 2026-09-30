@@ -479,6 +479,7 @@ public class ReceiptModel extends BaseModel {
         builder.append("------------------------------------------------------------------\n");
         builder.append("           Buyer                            Seller        \n");
         builder.append("  (Signature and full name)      (Signature and full name)     \n");
+        appendDotMatrixSellerIdentity(builder, sellerFullName, sellerEmployeeCode);
         return builder.toString();
 
     }
@@ -697,6 +698,35 @@ public class ReceiptModel extends BaseModel {
             height += 30;
         }
         return height;
+    }
+
+    /** Số dòng trống chừa để ký tay giữa nhãn "(Signature and full name)" và họ tên. */
+    static final int DOT_MATRIX_SIGN_LINES = 4;
+    /** Cột "Seller" trên bản in kim: bắt đầu và độ rộng của nhãn "(Signature and full name)". */
+    private static final int DOT_MATRIX_SELLER_COL = 33;
+    private static final int DOT_MATRIX_SELLER_WIDTH = 25;
+    private static final int DOT_MATRIX_LINE_WIDTH = 66;
+
+    /**
+     * Bản in kim: "Họ tên (mã nhân viên)" người ký bán trên CÙNG một dòng, cách nhãn
+     * "(Signature and full name)" {@link #DOT_MATRIX_SIGN_LINES} dòng trống để ký tay, căn giữa
+     * cột Seller.
+     *
+     * <p>Không rõ người ký thì không in gì, kể cả dòng trống.
+     */
+    static void appendDotMatrixSellerIdentity(StringBuilder builder, String fullName,
+                                              String employeeCode) {
+        String code = isBlank(employeeCode) ? null : "(" + employeeCode.trim() + ")";
+        String line = isBlank(fullName) ? code
+                : code == null ? fullName.trim() : fullName.trim() + " " + code;
+        if (line == null) return;
+        for (int i = 0; i < DOT_MATRIX_SIGN_LINES; i++) builder.append("\n");
+        int start = line.length() <= DOT_MATRIX_SELLER_WIDTH
+                ? DOT_MATRIX_SELLER_COL + (DOT_MATRIX_SELLER_WIDTH - line.length()) / 2
+                : Math.max(0, Math.min(DOT_MATRIX_SELLER_COL,
+                        DOT_MATRIX_LINE_WIDTH - line.length()));
+        for (int i = 0; i < start; i++) builder.append(' ');
+        builder.append(line).append("\n");
     }
 
     public String createThermalText() {
@@ -1083,6 +1113,7 @@ public class ReceiptModel extends BaseModel {
         builder.append("------------------------------------------------------------------\n");
         builder.append("           Buyer                            Seller        \n");
         builder.append("  (Signature and full name)      (Signature and full name)     \n");
+        appendDotMatrixSellerIdentity(builder, sellerFullName, sellerEmployeeCode);
         return builder.toString();
     }
 

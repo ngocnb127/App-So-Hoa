@@ -589,10 +589,11 @@ public class ZebraWorker {
     }
     /**
      * Họ tên + mã nhân viên in dưới chữ ký SKYPEC — xem
-     * {@link ReceiptModel#resolveSellerIdentity}. Tra danh sách người dùng lỗi thì vẫn in, chỉ
-     * thiếu dòng họ tên: không được để một dòng chữ làm hỏng cả tờ phiếu.
+     * {@link ReceiptModel#resolveSellerIdentity}; dùng chung cho bản in kim ({@code PrintWorker}).
+     * Tra danh sách người dùng lỗi thì vẫn in, chỉ thiếu dòng họ tên: không được để một dòng
+     * chữ làm hỏng cả tờ phiếu.
      */
-    private static void fillSellerIdentity(ReceiptModel receiptModel) {
+    static void fillSellerIdentity(ReceiptModel receiptModel) {
         List<UserModel> users = null;
         try {
             users = DataHelper.getUsers();

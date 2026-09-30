@@ -221,30 +221,33 @@ public class PrintWorker implements Observer {
     public boolean printReceipt(ReceiptModel receiptModel)
     {
         currentDocument = receiptModel == null ? null : "Phiếu " + receiptModel.getNumber();
-       receitpData = receiptModel.createPrintText();
-        printReceipt = true;
-        try {
-            String printerAddress = FMSApplication.getApplication().getPrinterAddress();
-            this.mTcpClient = new TcpClient(printerAddress, PRINTER_PORT);
-            this.mTcpClient.addObserver(this);
-            this.mTcpClient.connect();
-
-        }
-        catch (Exception e)
-        {
-            PrintDiagnostics.recordFailure(PrintDiagnostics.PrinterKind.DOT_MATRIX,
-                    PrintDiagnostics.Stage.CONNECT, printerAddress(),
-                    "Không mở được kết nối tới máy in", e);
-            return false;
-        }
-        return  true;
+        return printReceiptText(receiptModel, false);
     }
     public boolean printReturn(ReceiptModel receiptModel)
     {
         currentDocument = receiptModel == null ? null
                 : "Phiếu hoàn " + receiptModel.getNumber();
-        receitpData = receiptModel.createReturnText();
-        printReceipt = true;
+        return printReceiptText(receiptModel, true);
+    }
+
+    /**
+     * Họ tên + mã NV người ký bán tra từ danh sách người dùng trong máy (Room), không được chạy
+     * trên luồng giao diện — nên dựng phiếu và mở kết nối trên luồng nền. Lỗi xảy ra ở đó
+     * vẫn đi qua {@link PrintDiagnostics}, như trước.
+     */
+    private boolean printReceiptText(ReceiptModel receiptModel, boolean isReturn)
+    {
+        new Thread(() -> {
+            ZebraWorker.fillSellerIdentity(receiptModel);
+            receitpData = isReturn ? receiptModel.createReturnText() : receiptModel.createPrintText();
+            printReceipt = true;
+            connectPrinter();
+        }, "dot-matrix-print").start();
+        return true;
+    }
+
+    private boolean connectPrinter()
+    {
         try {
             String printerAddress = FMSApplication.getApplication().getPrinterAddress();
             this.mTcpClient = new TcpClient(printerAddress, PRINTER_PORT);
