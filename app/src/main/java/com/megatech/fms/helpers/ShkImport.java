@@ -196,12 +196,26 @@ public final class ShkImport {
         return d != null ? d.getTime() : 0;
     }
 
+    /** Không xe tra nạp nào chở quá mức này (đặc tả mục 9), dùng khi xe chưa có dung tích. */
+    public static final double SUSPICIOUS_GALLON = 12000;
+
     /**
-     * Số GL vượt dung tích xe: gần như chắc chắn mẻ ghi sai đơn vị (mục 9 của đặc tả: ngày
-     * 29/09 có mẻ ghi DECALIT nhưng đồng hồ đếm lít, GL dư 10 lần).
+     * Câu "Kiểm tra đơn vị" cho một dòng mẻ, {@code null} nếu mẻ bình thường. Số GL vượt dung
+     * tích gần như chắc chắn là mẻ ghi sai đơn vị (29/09 có mẻ ghi DECALIT nhưng đồng hồ đếm
+     * lít, GL dư 10 lần); không có GL là mẻ không quy đổi được đơn vị.
      */
-    public static boolean exceedsCapacity(ShkDeliverySession s, double capacityGallon) {
-        return capacityGallon > 0 && s.getGallon() != null && s.getGallon() > capacityGallon;
+    public static String unitCheckMessage(ShkDeliverySession s, double capacityGallon) {
+        Double gallon = s.getGallon();
+        if (gallon == null)
+            return "⚠ Kiểm tra đơn vị: mẻ không quy đổi được ra GL";
+        if (gallon > SUSPICIOUS_GALLON || (capacityGallon > 0 && gallon > capacityGallon))
+            return "⚠ Kiểm tra đơn vị: số GL lớn hơn dung tích xe";
+        return null;
+    }
+
+    /** Phiếu xuất SHK của mẻ ghi một xe KHÁC xe đang lập phiếu. */
+    public static boolean isForOtherTruck(ShkDeliverySession s, String truckCode) {
+        return !normalizeTruckCode(s.getNoteTruckCode()).isEmpty() && !isForTruck(s, truckCode);
     }
 
     /**
@@ -491,6 +505,23 @@ public final class ShkImport {
 
     /** Phiếu đã gắn mẻ thì bể phải chọn trong danh sách của kho, không gõ tay. */
     public static boolean isLinked(TruckFuelModel model) {
-        return model.getDeliverySessionId() != null && model.getShkWarehouseId() != null;
+        return model.getDeliverySessionId() != null && model.getDeliverySessionId() > 0
+                && model.getShkWarehouseId() != null;
+    }
+
+    /**
+     * Bỏ liên kết mẻ (đặc tả mục 7.4): gửi {@code DeliverySessionId = 0}, server xoá bản chụp và
+     * trả mẻ về danh sách. {@code null} thì Gson không gửi và server giữ mẻ cũ. Số liệu đã điền
+     * (số lượng, giờ, bể, số CN, nhân viên) giữ nguyên để người dùng sửa tay.
+     */
+    public static void unlink(TruckFuelModel model) {
+        model.setDeliverySessionId(0);
+        model.setShkWarehouseId(null);
+        model.setShkDischargePortId(null);
+        model.setShkTankId(null);
+        model.setShkDeliveryPersonId(null);
+        model.setShkDeliveryPersonName(null);
+        model.setShkDeliveryPersonCode(null);
+        model.setShkClockEnd(null);
     }
 }

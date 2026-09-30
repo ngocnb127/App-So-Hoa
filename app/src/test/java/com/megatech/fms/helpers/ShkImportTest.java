@@ -2,6 +2,7 @@ package com.megatech.fms.helpers;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -164,9 +165,40 @@ public class ShkImportTest {
     @Test
     public void canhBaoMeGhiSaiDonViVuotDungTichXe() {
         ShkDeliverySession wrongUnit = session(SESSION_30698.replace("\"Gallon\": 4692.00", "\"Gallon\": 59185.0"));
-        assertTrue(ShkImport.exceedsCapacity(wrongUnit, 5000));
-        assertFalse(ShkImport.exceedsCapacity(session(SESSION_30698), 5000));
-        assertFalse("xe chưa có dung tích thì không cảnh báo bừa", ShkImport.exceedsCapacity(wrongUnit, 0));
+        assertTrue(ShkImport.unitCheckMessage(wrongUnit, 5000).contains("Kiểm tra đơn vị"));
+        assertNull(ShkImport.unitCheckMessage(session(SESSION_30698), 5000));
+        assertNotNull("xe chưa có dung tích vẫn bắt được mẻ trên 12.000 GL (đặc tả mục 9)",
+                ShkImport.unitCheckMessage(wrongUnit, 0));
+        assertNull("dưới 12.000 GL và xe chưa có dung tích thì không cảnh báo bừa",
+                ShkImport.unitCheckMessage(session(SESSION_30698), 0));
+        ShkDeliverySession noGallon = session(SESSION_30698.replace("\"Gallon\": 4692.00", "\"Gallon\": null"));
+        assertTrue("mẻ không quy đổi được GL cũng phải nhắc",
+                ShkImport.unitCheckMessage(noGallon, 5000).contains("Kiểm tra đơn vị"));
+    }
+
+    @Test
+    public void meSHKGhiXeKhacDuocNhanRa() {
+        ShkDeliverySession s = session(SESSION_30698);
+        assertTrue(ShkImport.isForOtherTruck(s, "HAN3-20-7004"));
+        assertFalse(ShkImport.isForOtherTruck(s, "han3 20 7010"));
+        ShkDeliverySession noNote = session(SESSION_30698.replace("\"HAN3-20-7010\"", "null"));
+        assertFalse("mẻ chưa có phiếu xuất SHK không phải của xe khác", ShkImport.isForOtherTruck(noNote, "HAN3-20-7004"));
+    }
+
+    /** Đặc tả mục 7.4: bỏ liên kết là gửi DeliverySessionId = 0; null thì server giữ mẻ cũ. */
+    @Test
+    public void boLienKetMeGuiSoKhong() {
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+        ShkImport.unlink(model);
+
+        assertFalse("bỏ liên kết thì bể/nhân viên nhập tay lại được", ShkImport.isLinked(model));
+        String json = model.toJson();
+        assertTrue(json, json.contains("\"DeliverySessionId\":0"));
+        assertEquals("số liệu đã điền giữ nguyên để sửa tay", 4692.0, model.getAmount(), 0);
+        assertEquals("TK-3", model.getTankNo());
+        assertEquals("Chu Văn Bài", model.getMaintenanceStaff());
+        assertEquals(at(29, 20, 26, 23), model.getStartTime());
     }
 
     // ------------------------------------------------------------------ cảnh báo

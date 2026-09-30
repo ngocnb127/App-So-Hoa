@@ -220,6 +220,9 @@ public class B2502NewItemFragement extends DialogFragment {
             case R.id.b2502_new_shk_import:
                 openShkImport();
                 break;
+            case R.id.b2502_new_shk_linked:
+                confirmUnlinkShk();
+                break;
 
             case R.id.b2502_new_tank_no:
                 // Phiếu gắn mẻ: bể chọn trong danh sách của kho, server ghi TankNo theo bể này.
@@ -311,6 +314,23 @@ public class B2502NewItemFragement extends DialogFragment {
             else if (model.getShkDeliveryPersonId() == null)
                 chooseShkStaff();
         }).show();
+    }
+
+    /** Gắn nhầm mẻ: bỏ liên kết, lưu lại thì server trả mẻ về danh sách (đặc tả mục 7.4). */
+    private void confirmUnlinkShk() {
+        Integer sessionId = model.getDeliverySessionId();
+        if (sessionId == null || sessionId <= 0)
+            return;
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.shk_unlink_title)
+                .setMessage(getString(R.string.shk_unlink_message, sessionId))
+                .setPositiveButton(R.string.shk_unlink, (d, w) -> {
+                    ShkImport.unlink(model);
+                    Logger.appendLog("B2502", "SHK unlink session=" + sessionId);
+                    updateBinding();
+                })
+                .setNegativeButton(R.string.back, null)
+                .show();
     }
 
     /** @param thenStaff sau khi chọn bể thì hỏi luôn nhân viên nếu còn trống */

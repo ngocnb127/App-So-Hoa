@@ -392,18 +392,23 @@ public class ShkImportDialog {
             TextView detail = convertView.findViewById(R.id.shk_session_detail);
             TextView warning = convertView.findViewById(R.id.shk_session_warning);
 
+            // Đặc tả mục 6.1: mẻ đúng xe tô đậm, mẻ SHK đã ghi cho xe khác tô xám.
             boolean own = ShkImport.isForTruck(s, truckNo);
+            boolean other = ShkImport.isForOtherTruck(s, truckNo);
             title.setText(ShkImport.describe(s));
             title.setTypeface(null, own ? Typeface.BOLD : Typeface.NORMAL);
+            convertView.setAlpha(other ? 0.55f : 1f);
             convertView.setBackgroundColor(own ? Color.parseColor("#e8f5e9") : Color.TRANSPARENT);
 
             StringBuilder sb = new StringBuilder("Mẻ #").append(s.getDeliverySessionId());
-            if (s.getNoteTruckCode() != null && !s.getNoteTruckCode().trim().isEmpty())
-                sb.append(" · xe nhận ").append(s.getNoteTruckCode().trim());
+            if (other)
+                sb.append(" · SHK ghi xe ").append(s.getNoteTruckCode().trim());
             if (s.getDeliveryPersonName() != null)
                 sb.append(" · ").append(s.getDeliveryPersonName());
             detail.setText(sb);
-            warning.setVisibility(ShkImport.exceedsCapacity(s, capacity) ? View.VISIBLE : View.GONE);
+            String unitCheck = ShkImport.unitCheckMessage(s, capacity);
+            warning.setText(unitCheck);
+            warning.setVisibility(unitCheck != null ? View.VISIBLE : View.GONE);
             return convertView;
         }
     }

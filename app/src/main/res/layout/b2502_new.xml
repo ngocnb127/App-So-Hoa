@@ -63,13 +63,14 @@
             android:visibility="@{mItem.syncError == null ? View.GONE : View.VISIBLE}" />
 
         <TextView
+            android:id="@+id/b2502_new_shk_linked"
             style="?android:attr/textAppearanceMedium"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="#e3f2fd"
             android:padding="8dp"
             android:text='@{@string/shk_linked_session(mItem.deliverySessionId)}'
-            android:visibility="@{mItem.deliverySessionId == null ? View.GONE : View.VISIBLE}" />
+            android:visibility="@{mItem.deliverySessionId == null || mItem.deliverySessionId == 0 ? View.GONE : View.VISIBLE}" />
 
         <TableRow
             android:layout_width="match_parent"

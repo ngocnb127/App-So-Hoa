@@ -997,7 +997,10 @@
     <string name="shk_no_port">Kho này chưa có họng xuất đang hoạt động.</string>
     <string name="shk_pick_session">Chọn mẻ xuất (mẻ ghi đúng xe này ở trên cùng)</string>
     <string name="shk_offline">Không có mạng: nhập tay như bình thường, phiếu sẽ gửi khi có mạng.</string>
-    <string name="shk_linked_session">Đã gắn mẻ xuất Số hoá kho #%d</string>
+    <string name="shk_linked_session">Đã gắn mẻ xuất Số hoá kho #%d · chạm để bỏ liên kết</string>
+    <string name="shk_unlink_title">Bỏ liên kết mẻ xuất?</string>
+    <string name="shk_unlink_message">Phiếu sẽ không còn gắn mẻ #%d; mẻ được trả lại danh sách để phiếu khác lấy. Các số đã điền (số lượng, giờ, bể, số CN, nhân viên bảo quản) giữ nguyên để bạn sửa tay. Bấm Lưu để áp dụng.</string>
+    <string name="shk_unlink">Bỏ liên kết</string>
     <string name="shk_choose_tank">Chọn bể xuất</string>
     <string name="shk_choose_staff">Chọn nhân viên kho xuất</string>
     <string name="shk_search_staff">Tìm theo họ tên hoặc mã nhân viên</string>
@@ -1011,5 +1014,4 @@
     <string name="shk_choose_other">Chọn mẻ khác</string>
     <string name="shk_session_used_title">Mẻ đã có phiếu khác</string>
     <string name="shk_unavailable_title">Không lấy được dữ liệu kho</string>
-    <string name="shk_over_capacity">⚠ Số GL lớn hơn dung tích xe, kiểm tra đơn vị của mẻ</string>
 </resources>

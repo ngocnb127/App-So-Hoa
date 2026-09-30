@@ -22,7 +22,6 @@
         style="?android:attr/textAppearanceSmall"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/shk_over_capacity"
         android:textColor="#b00020"
         android:visibility="gone" />
 </LinearLayout>
