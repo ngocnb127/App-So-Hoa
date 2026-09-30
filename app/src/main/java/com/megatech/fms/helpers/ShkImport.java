@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken;
 import com.megatech.fms.model.TruckFuelModel;
 import com.megatech.fms.model.shk.ShkDeliverySession;
 import com.megatech.fms.model.shk.ShkPrefill;
+import com.megatech.fms.model.shk.ShkReport;
 import com.megatech.fms.model.shk.ShkStaff;
 import com.megatech.fms.model.shk.ShkWarehouse;
 
@@ -106,6 +107,10 @@ public final class ShkImport {
 
     public static Result<ShkPrefill> parsePrefill(HttpResponse r) {
         return parse(r, ShkPrefill.class);
+    }
+
+    public static Result<List<ShkReport>> parseReports(HttpResponse r) {
+        return parse(r, new TypeToken<List<ShkReport>>() { }.getType());
     }
 
     /** {@code Message} trong thân lỗi 400/409 của {@code POST api/trucks/fuel}. */
@@ -371,10 +376,110 @@ public final class ShkImport {
         model.setTestEndTime(t.testEnd);
     }
 
-    /** Chọn bể trong danh sách bể của kho: tên bể lên phiếu, server cũng ghi TankNo theo bể này. */
-    public static void applyTank(TruckFuelModel model, ShkWarehouse.Tank tank) {
+    // ------------------------------------------------------------------ bể và phiếu hoá nghiệm
+
+    /** Kết quả chọn bể đối với số phiếu hoá nghiệm ({@code QCNo}). */
+    public enum QcOutcome {
+        /** Giữ số đang có: chọn lại đúng bể cũ, hoặc danh sách bể không phải tại giờ xuất mẻ. */
+        KEPT,
+        /** Điền số phiếu hoá nghiệm mới nhất của bể. */
+        FILLED,
+        /** Bể chưa có phiếu: đã xoá số cũ, người dùng phải nhập tay. */
+        CLEARED
+    }
+
+    /**
+     * Chọn bể: tên bể lên phiếu (server cũng ghi TankNo theo bể này), và số phiếu hoá nghiệm đi
+     * theo bể — giống SHK tự chọn phiếu mới nhất của bể khi lập phiếu xuất.
+     *
+     * <p>Đặc tả mục 6.3 (thông báo server 30-09-2026):
+     * <ul>
+     *   <li>{@code qcNo = latestReportNo}, ghi đè số cũ vì số chứng nhận đi theo bể;</li>
+     *   <li>bể không có phiếu thì XOÁ {@code qcNo} và nhắc nhập tay — giữ số của bể khác là in
+     *       sai chứng nhận chất lượng;</li>
+     *   <li>mẻ đã có phiếu xuất SHK thì {@code qcNo} là số kho đã dùng: chỉ thay khi người dùng
+     *       đổi sang BỂ KHÁC.</li>
+     * </ul>
+     *
+     * @param atBatchTime {@code true} khi {@code tank} lấy từ {@code prefill.Tanks} (phiếu tại giờ
+     *                    xuất mẻ). {@code false} (danh sách của kho — phiếu "hiện tại", chỉ trùng
+     *                    3%) thì không đụng tới {@code qcNo}.
+     */
+    public static QcOutcome applyTank(TruckFuelModel model, ShkWarehouse.Tank tank, boolean atBatchTime) {
+        boolean sameTank = model.getShkTankId() != null && model.getShkTankId() == tank.getTankId();
         model.setShkTankId(tank.getTankId());
         model.setTankNo(tank.getTankName());
+        if (!atBatchTime)
+            return QcOutcome.KEPT;
+
+        String reportNo = tank.getLatestReportNo() != null ? tank.getLatestReportNo().trim() : "";
+        boolean hasQc = model.getQcNo() != null && !model.getQcNo().trim().isEmpty();
+        if (sameTank && hasQc)
+            return QcOutcome.KEPT;
+        if (!reportNo.isEmpty()) {
+            model.setQcNo(reportNo);
+            return QcOutcome.FILLED;
+        }
+        model.setQcNo(null);
+        return QcOutcome.CLEARED;
+    }
+
+    /**
+     * Sau khi chép {@code Form}: mẻ đã có bể nhưng server không có số chứng nhận thì lấy phiếu
+     * hoá nghiệm của bể đó tại giờ xuất mẻ. Không làm thì phiếu giữ số đang có trên máy — số
+     * chung của app, có khi của xe khác.
+     *
+     * @return {@code true} nếu đã điền số
+     */
+    public static boolean fillQcFromBatchTanks(TruckFuelModel model, ShkPrefill.Form form,
+                                               List<ShkWarehouse.Tank> tanks) {
+        if (form == null || form.getShkTankId() == null || tanks == null)
+            return false;
+        if (form.getQcNo() != null && !form.getQcNo().trim().isEmpty())
+            return false;
+        for (ShkWarehouse.Tank t : tanks)
+            if (t.getTankId() == form.getShkTankId()) {
+                String no = t.getLatestReportNo();
+                if (no == null || no.trim().isEmpty())
+                    return false;
+                model.setQcNo(no.trim());
+                return true;
+            }
+        return false;
+    }
+
+    /** Chọn một phiếu hoá nghiệm khác của bể ("Chọn phiếu khác"). */
+    public static void applyReport(TruckFuelModel model, ShkReport report) {
+        if (report != null && report.getCertificateNo() != null && !report.getCertificateNo().trim().isEmpty())
+            model.setQcNo(report.getCertificateNo().trim());
+    }
+
+    /** Một dòng chọn bể, ví dụ {@code TK-3 · PHN 832 (29/09)}. */
+    public static String tankLabel(ShkWarehouse.Tank tank, boolean atBatchTime) {
+        StringBuilder sb = new StringBuilder(tank.getTankName() != null ? tank.getTankName() : "?");
+        if (!atBatchTime)
+            return sb.toString();
+        String no = tank.getLatestReportNo();
+        if (no != null && !no.trim().isEmpty()) {
+            sb.append(" · PHN ").append(no.trim());
+            if (tank.getLatestReportDate() != null)
+                sb.append(" (").append(new SimpleDateFormat("dd/MM", VI).format(tank.getLatestReportDate())).append(')');
+        } else {
+            sb.append(" · chưa có phiếu hoá nghiệm");
+        }
+        return sb.toString();
+    }
+
+    /** Một dòng chọn phiếu hoá nghiệm, ví dụ {@code PHN 832 · 29/09/2026 · mới nhất}. */
+    public static String reportLabel(ShkReport report) {
+        StringBuilder sb = new StringBuilder("PHN ")
+                .append(report.getCertificateNo() != null ? report.getCertificateNo().trim() : "?");
+        Date d = report.getCertificateDate() != null ? report.getCertificateDate() : report.getCreatedTime();
+        if (d != null)
+            sb.append(" · ").append(new SimpleDateFormat("dd/MM/yyyy", VI).format(d));
+        if (report.isLatest())
+            sb.append(" · mới nhất");
+        return sb.toString();
     }
 
     public static void applyStaff(TruckFuelModel model, ShkStaff staff) {

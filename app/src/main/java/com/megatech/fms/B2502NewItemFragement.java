@@ -2,6 +2,7 @@ package com.megatech.fms;
 
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
+import android.widget.Toast;
 import android.app.DatePickerDialog;
 import android.app.Dialog;
 import android.app.TimePickerDialog;
@@ -35,6 +36,7 @@ import com.megatech.fms.databinding.B2502NewBinding;
 import com.megatech.fms.helpers.B2502TimeRules;
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.helpers.Logger;
+import com.megatech.fms.model.shk.ShkWarehouse;
 import com.megatech.fms.helpers.ShkImport;
 import com.megatech.fms.model.TruckFuelModel;
 import com.megatech.fms.model.UserModel;
@@ -242,8 +244,20 @@ public class B2502NewItemFragement extends DialogFragment {
                 showEditDialog(id, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
                 break;
             case R.id.b2502_new_qc_no:
-                m_Title = getString(R.string.update_qc_no);
-                showEditDialog(id, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+                // Phiếu gắn mẻ đã chọn bể: chọn phiếu hoá nghiệm khác của bể, hoặc nhập tay.
+                if (ShkImport.isLinked(model) && model.getShkTankId() != null) {
+                    ShkImportDialog.chooseReport(requireContext(), model.getShkTankId(), model.getEndTime(),
+                            report -> {
+                                if (!isAdded()) return;
+                                ShkImport.applyReport(model, report);
+                                updateBinding();
+                            },
+                            () -> {
+                                if (isAdded()) editQcNo();
+                            });
+                    break;
+                }
+                editQcNo();
                 break;
 
             case R.id.b2505_new_appearance_cb:
@@ -267,6 +281,17 @@ public class B2502NewItemFragement extends DialogFragment {
         }
     }
 
+    private void editQcNo() {
+        m_Title = getString(R.string.update_qc_no);
+        showEditDialog(R.id.b2502_new_qc_no, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+    }
+
+    /**
+     * Bể của kho kèm phiếu hoá nghiệm TẠI GIỜ XUẤT của mẻ vừa nhập ({@code prefill.Tanks}).
+     * Mở lại phiếu cũ thì chưa có — {@link ShkImportDialog#chooseTank} gọi lại prefill.
+     */
+    private List<ShkWarehouse.Tank> batchTanks;
+
     /**
      * Chọn kho → họng → mẻ, chép dữ liệu mẻ vào phiếu. Giờ nạp theo giờ mẻ, giờ kiểm tra tự
      * điền tối thiểu (B2502TimeRules), nên thường bấm Lưu được ngay. Kho chưa ghi bể hay
@@ -275,6 +300,8 @@ public class B2502NewItemFragement extends DialogFragment {
     private void openShkImport() {
         new ShkImportDialog(requireContext(), model, prefill -> {
             ShkImport.applyPrefill(model, prefill.getForm(), new Date());
+            batchTanks = prefill.getTanks();
+            ShkImport.fillQcFromBatchTanks(model, prefill.getForm(), batchTanks);
             Logger.appendLog("B2502", "SHK import session=" + model.getDeliverySessionId()
                     + ", amount=" + model.getAmount() + ", tank=" + model.getShkTankId()
                     + ", person=" + model.getShkDeliveryPersonId());
@@ -288,10 +315,19 @@ public class B2502NewItemFragement extends DialogFragment {
 
     /** @param thenStaff sau khi chọn bể thì hỏi luôn nhân viên nếu còn trống */
     private void chooseShkTank(boolean thenStaff) {
-        ShkImportDialog.chooseTank(requireContext(), model.getShkWarehouseId(), tank -> {
+        ShkImportDialog.chooseTank(requireContext(), model, batchTanks, (tank, atBatchTime) -> {
             if (!isAdded()) return;
-            ShkImport.applyTank(model, tank);
+            ShkImport.QcOutcome qc = ShkImport.applyTank(model, tank, atBatchTime);
+            Logger.appendLog("B2502", "SHK tank=" + tank.getTankId() + " atBatchTime=" + atBatchTime
+                    + " qc=" + qc + " qcNo=" + model.getQcNo());
             updateBinding();
+            if (qc == ShkImport.QcOutcome.FILLED)
+                Toast.makeText(requireContext(), getString(R.string.shk_qc_filled,
+                        tank.getTankName(), model.getQcNo()), Toast.LENGTH_SHORT).show();
+            else if (qc == ShkImport.QcOutcome.CLEARED)
+                new AlertDialog.Builder(requireContext())
+                        .setMessage(getString(R.string.shk_qc_cleared, tank.getTankName()))
+                        .setPositiveButton(android.R.string.ok, null).show();
             if (thenStaff && model.getShkDeliveryPersonId() == null)
                 chooseShkStaff();
         });

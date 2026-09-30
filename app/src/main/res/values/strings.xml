@@ -1002,6 +1002,10 @@
     <string name="shk_choose_staff">Chọn nhân viên kho xuất</string>
     <string name="shk_search_staff">Tìm theo họ tên hoặc mã nhân viên</string>
     <string name="shk_no_tank">Kho chưa có bể đang hoạt động</string>
+    <string name="shk_choose_report">Chọn phiếu hoá nghiệm của bể</string>
+    <string name="shk_manual_qc">Nhập tay</string>
+    <string name="shk_qc_filled">Số phiếu hoá nghiệm theo bể %1$s: %2$s</string>
+    <string name="shk_qc_cleared">Bể %1$s chưa có phiếu hoá nghiệm trên Số hoá kho — vui lòng nhập số phiếu hoá nghiệm.</string>
     <string name="shk_warnings_title">Cảnh báo từ Số hoá kho</string>
     <string name="shk_confirm_checked">Tôi đã kiểm tra</string>
     <string name="shk_choose_other">Chọn mẻ khác</string>

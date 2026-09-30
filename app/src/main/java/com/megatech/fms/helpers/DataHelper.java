@@ -4404,6 +4404,11 @@ public class DataHelper {
                 warehouseId, dischargePortId, from, to, truckFuelId));
     }
 
+    public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkReport>> getShkTankReports(
+            int tankId, Date at) {
+        return ShkImport.parseReports(requireHttpClient().getShkTankReports(tankId, at));
+    }
+
     public static ShkImport.Result<com.megatech.fms.model.shk.ShkPrefill> getBm2502Prefill(
             int truckId, int deliverySessionId, int truckFuelId) {
         return ShkImport.parsePrefill(requireHttpClient().getBm2502Prefill(truckId, deliverySessionId, truckFuelId));

@@ -807,6 +807,17 @@ public class HttpClient {
                 + "&onlyAvailable=true&truckFuelId=" + truckFuelId);
     }
 
+    /**
+     * 5 phiếu hoá nghiệm gần nhất của bể tại giờ {@code at} (giờ kết thúc mẻ); {@code null} là
+     * hiện tại. Phiếu đầu {@code IsLatest = true}.
+     */
+    public HttpResponse getShkTankReports(int tankId, Date at) {
+        String url = API_BASE_URL + "api/shk/tanks/" + tankId + "/reports";
+        if (at != null)
+            url += "?at=" + new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(at);
+        return getOrBadGateway(url);
+    }
+
     public HttpResponse getBm2502Prefill(int truckId, int deliverySessionId, int truckFuelId) {
         return getOrBadGateway(API_BASE_URL + "api/bm2502/prefill?truckId=" + truckId
                 + "&deliverySessionId=" + deliverySessionId + "&truckFuelId=" + truckFuelId);

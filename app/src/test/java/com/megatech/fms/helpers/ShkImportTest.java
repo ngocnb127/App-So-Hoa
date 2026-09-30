@@ -237,7 +237,9 @@ public class ShkImportTest {
         assertEquals(at(30, 8, 20, 0), model.getEndTime());
 
         ShkWarehouse sgn = ShkImport.parseWarehouses(new HttpResponse(200, WAREHOUSES)).data.get(0);
-        ShkImport.applyTank(model, sgn.getActiveTanks().get(0));
+        // danh sách bể của kho (không phải tại giờ xuất mẻ): chỉ đổi bể, không đụng số CN
+        assertEquals(ShkImport.QcOutcome.KEPT, ShkImport.applyTank(model, sgn.getActiveTanks().get(0), false));
+        assertEquals("832", model.getQcNo());
         assertEquals(Integer.valueOf(161), model.getShkTankId());
         assertEquals("K3-T3", model.getTankNo());
         ShkImport.applyStaff(model, new ShkStaff(77, "Nguyễn Văn A", "300"));
@@ -264,6 +266,136 @@ public class ShkImportTest {
                 json.contains("\"AccumulateRefuelAmount\":"));
         assertFalse("phiếu nhập tay không được gửi DeliverySessionId",
                 new TruckFuelModel().toJson().contains("DeliverySessionId"));
+    }
+
+    // ------------------------------------------------------------------ phiếu hoá nghiệm theo bể
+
+    /**
+     * Thông báo server 30-09-2026 (đặc tả mục 6.3): prefill trả {@code Tanks}, mỗi bể kèm phiếu
+     * hoá nghiệm mới nhất TẠI GIỜ XUẤT MẺ. Mẻ có bể nhưng kho chưa ghi số chứng nhận.
+     */
+    private static final String PREFILL_TANKS = "{ \"TruckId\": 91,"
+            + "\"Form\": { \"DeliverySessionId\": 30698, \"QCNo\": null, \"TankNo\": \"TK-3\","
+            + "\"ShkWarehouseId\": 10, \"ShkTankId\": 99 },"
+            + "\"Tanks\": ["
+            + "{ \"TankId\": 99, \"TankName\": \"TK-3\", \"IsActive\": true, \"LatestReportId\": 5,"
+            + "  \"LatestReportNo\": \"832\", \"LatestReportDate\": \"2026-09-29T08:00:00\" },"
+            + "{ \"TankId\": 100, \"TankName\": \"TK-4\", \"IsActive\": true, \"LatestReportId\": 6,"
+            + "  \"LatestReportNo\": \"833\", \"LatestReportDate\": \"2026-09-28T07:00:00.5\" },"
+            + "{ \"TankId\": 161, \"TankName\": \"K3-T3\", \"IsActive\": true, \"LatestReportId\": null,"
+            + "  \"LatestReportNo\": null, \"LatestReportDate\": null },"
+            + "{ \"TankId\": 5, \"TankName\": \"Bể cũ\", \"IsActive\": false } ] }";
+
+    private static ShkWarehouse.Tank tank(ShkPrefill p, int id) {
+        for (ShkWarehouse.Tank t : p.getTanks())
+            if (t.getTankId() == id) return t;
+        throw new AssertionError("không có bể " + id);
+    }
+
+    @Test
+    public void prefillCoDanhSachBeKemPhieuHoaNghiemTaiGioXuat() {
+        ShkPrefill p = prefill(PREFILL_TANKS);
+
+        assertEquals("bể ngừng hoạt động không hiện", 3, p.getTanks().size());
+        assertEquals("TK-3 · PHN 832 (29/09)", ShkImport.tankLabel(tank(p, 99), true));
+        assertEquals("K3-T3 · chưa có phiếu hoá nghiệm", ShkImport.tankLabel(tank(p, 161), true));
+        assertEquals("danh sách của kho: chỉ tên bể", "TK-3", ShkImport.tankLabel(tank(p, 99), false));
+    }
+
+    @Test
+    public void formCoBeMaThieuSoCnThiLaySoCuaBeTaiGioXuat() {
+        ShkPrefill p = prefill(PREFILL_TANKS);
+        TruckFuelModel model = new TruckFuelModel();
+        model.setQcNo("QC-XE-KHAC");
+        ShkImport.applyPrefill(model, p.getForm(), at(30, 9, 0, 0));
+        assertEquals("applyPrefill giữ số đang có khi Form không có số", "QC-XE-KHAC", model.getQcNo());
+
+        assertTrue(ShkImport.fillQcFromBatchTanks(model, p.getForm(), p.getTanks()));
+        assertEquals("số của bể TK-3 tại giờ xuất phải thay số cũ trên máy", "832", model.getQcNo());
+    }
+
+    @Test
+    public void formDaCoSoCnThiKhongThaySoCuaKho() {
+        ShkPrefill p = prefill(PREFILL);
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, p.getForm(), at(30, 9, 0, 0));
+
+        assertFalse(ShkImport.fillQcFromBatchTanks(model, p.getForm(),
+                prefill(PREFILL_TANKS).getTanks()));
+        assertEquals("832", model.getQcNo());
+    }
+
+    /** Đổi sang bể khác: số chứng nhận đi theo bể (thông báo server 30-09-2026). */
+    @Test
+    public void doiBeThiSoHoaNghiemDoiTheoBe() {
+        ShkPrefill p = prefill(PREFILL_TANKS);
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+        assertEquals("832", model.getQcNo());
+
+        assertEquals(ShkImport.QcOutcome.FILLED, ShkImport.applyTank(model, tank(p, 100), true));
+        assertEquals("TK-4", model.getTankNo());
+        assertEquals(Integer.valueOf(100), model.getShkTankId());
+        assertEquals("833", model.getQcNo());
+
+        assertEquals(ShkImport.QcOutcome.FILLED, ShkImport.applyTank(model, tank(p, 99), true));
+        assertEquals("832", model.getQcNo());
+    }
+
+    /** Mẻ đã có phiếu xuất SHK: chọn lại đúng bể cũ thì giữ số kho đã dùng. */
+    @Test
+    public void chonLaiDungBeCuThiGiuSoKhoDaDung() {
+        ShkPrefill p = prefill(PREFILL_TANKS);
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+        model.setQcNo("831");   // số kho đã dùng khác phiếu mới nhất
+
+        assertEquals(ShkImport.QcOutcome.KEPT, ShkImport.applyTank(model, tank(p, 99), true));
+        assertEquals("831", model.getQcNo());
+    }
+
+    /**
+     * Bể chưa có phiếu (khoảng 1/3 bể chưa được SHK gán mã nhiên liệu): XOÁ số cũ để người dùng
+     * nhập — giữ số của bể khác là in sai chứng nhận chất lượng.
+     */
+    @Test
+    public void beChuaCoPhieuThiXoaSoVaNhacNhapTay() {
+        ShkPrefill p = prefill(PREFILL_TANKS);
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+
+        assertEquals(ShkImport.QcOutcome.CLEARED, ShkImport.applyTank(model, tank(p, 161), true));
+        assertEquals("K3-T3", model.getTankNo());
+        assertNull(model.getQcNo());
+    }
+
+    @Test
+    public void chonPhieuKhacTrong5PhieuGanNhat() {
+        String json = "[{ \"ReportId\": 6, \"CertificateNo\": \"833\", \"CertificateDate\": \"2026-09-29T08:00:00\","
+                + " \"CreatedTime\": \"2026-09-29T08:05:00.1\", \"IsLatest\": true },"
+                + "{ \"ReportId\": 5, \"CertificateNo\": \"832\", \"CertificateDate\": null,"
+                + " \"CreatedTime\": \"2026-09-27T09:00:00\", \"IsLatest\": false }]";
+        List<com.megatech.fms.model.shk.ShkReport> reports =
+                ShkImport.parseReports(new HttpResponse(200, json)).data;
+
+        assertEquals(2, reports.size());
+        assertEquals("PHN 833 · 29/09/2026 · mới nhất", ShkImport.reportLabel(reports.get(0)));
+        assertEquals("không có ngày chứng nhận thì lấy ngày tạo", "PHN 832 · 27/09/2026",
+                ShkImport.reportLabel(reports.get(1)));
+
+        TruckFuelModel model = new TruckFuelModel();
+        model.setQcNo("833");
+        ShkImport.applyReport(model, reports.get(1));
+        assertEquals("832", model.getQcNo());
+    }
+
+    /** Server chưa publish API (đo 30-09-2026: 404) thì báo lỗi để màn hình chuyển nhập tay. */
+    @Test
+    public void apiPhieuHoaNghiemChuaCoThiBaoLoi() {
+        ShkImport.Result<List<com.megatech.fms.model.shk.ShkReport>> r =
+                ShkImport.parseReports(new HttpResponse(404, null));
+        assertFalse(r.ok());
+        assertEquals(404, r.code);
     }
 
     // ------------------------------------------------------------------ nhân viên

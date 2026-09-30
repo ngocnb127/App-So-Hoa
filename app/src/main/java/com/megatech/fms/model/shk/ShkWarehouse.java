@@ -1,6 +1,7 @@
 package com.megatech.fms.model.shk;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /** Kho Số hoá kho kèm họng xuất và bể, từ {@code GET api/shk/warehouses}. */
@@ -29,12 +30,23 @@ public class ShkWarehouse {
         private String tankCode;
         private Integer tankNumber;
         private Boolean isActive;
+        /**
+         * Phiếu hoá nghiệm mới nhất của bể: trong {@code prefill.Tanks} là TẠI GIỜ XUẤT MẺ, trong
+         * {@code api/shk/warehouses} là HIỆN TẠI. {@code null} khi bể chưa được SHK gán mã nhiên
+         * liệu nên chưa có phiếu (khoảng 1/3 số bể).
+         */
+        private Integer latestReportId;
+        private String latestReportNo;
+        private Date latestReportDate;
 
         public int getTankId() { return tankId; }
         public int getWarehouseId() { return warehouseId; }
         public String getTankName() { return tankName; }
         public String getTankCode() { return tankCode; }
         public boolean isActive() { return isActive == null || isActive; }
+        public Integer getLatestReportId() { return latestReportId; }
+        public String getLatestReportNo() { return latestReportNo; }
+        public Date getLatestReportDate() { return latestReportDate; }
 
         @Override
         public String toString() { return tankName; }

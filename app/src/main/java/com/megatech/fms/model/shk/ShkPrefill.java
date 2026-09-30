@@ -70,11 +70,26 @@ public class ShkPrefill {
     private Form form;
     private ShkDeliverySession session;
     private List<Warning> warnings;
+    /**
+     * Bể của kho, mỗi bể kèm phiếu hoá nghiệm mới nhất TẠI GIỜ XUẤT MẺ. Đã chọn mẻ thì chọn bể
+     * trong danh sách này, không dùng {@code api/shk/warehouses}: phiếu tại giờ xuất trùng số
+     * kho đã dùng 91%, phiếu "mới nhất hiện tại" chỉ trùng 3% (đặc tả mục 6.3).
+     */
+    private List<ShkWarehouse.Tank> tanks;
 
     public int getTruckId() { return truckId; }
     public String getTruckCode() { return truckCode; }
     public Form getForm() { return form; }
     public ShkDeliverySession getSession() { return session; }
+
+    /** Bể đang hoạt động; rỗng khi server chưa có bản trả {@code Tanks}. */
+    public List<ShkWarehouse.Tank> getTanks() {
+        List<ShkWarehouse.Tank> out = new ArrayList<>();
+        if (tanks != null)
+            for (ShkWarehouse.Tank t : tanks)
+                if (t != null && t.isActive()) out.add(t);
+        return out;
+    }
 
     public List<Warning> getWarnings() {
         return warnings != null ? warnings : new ArrayList<>();

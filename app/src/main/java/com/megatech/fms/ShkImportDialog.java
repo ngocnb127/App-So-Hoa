@@ -34,6 +34,7 @@ import com.megatech.fms.model.TruckFuelModel;
 import com.megatech.fms.model.TruckModel;
 import com.megatech.fms.model.shk.ShkDeliverySession;
 import com.megatech.fms.model.shk.ShkPrefill;
+import com.megatech.fms.model.shk.ShkReport;
 import com.megatech.fms.model.shk.ShkStaff;
 import com.megatech.fms.model.shk.ShkWarehouse;
 
@@ -413,10 +414,49 @@ public class ShkImportDialog {
         void onPicked(T item);
     }
 
+    /** Bể đã chọn, kèm cho biết danh sách có phải phiếu hoá nghiệm TẠI GIỜ XUẤT MẺ không. */
+    public interface TankPicked {
+        void onPicked(ShkWarehouse.Tank tank, boolean atBatchTime);
+    }
+
+    /**
+     * Chọn bể của phiếu đã gắn mẻ. Danh sách lấy theo thứ tự (đặc tả mục 6.3):
+     * <ol>
+     *   <li>{@code batchTanks} — {@code prefill.Tanks} vừa lấy khi nhập mẻ;</li>
+     *   <li>gọi lại {@code prefill} của chính mẻ đó (phiếu mở lại để sửa);</li>
+     *   <li>server chưa trả {@code Tanks} hoặc lỗi mạng: danh sách bể của kho — chỉ đổi bể,
+     *       không đụng số phiếu hoá nghiệm vì phiếu "hiện tại" hầu như không trùng số kho đã
+     *       dùng.</li>
+     * </ol>
+     */
+    public static void chooseTank(Context context, TruckFuelModel model,
+                                  List<ShkWarehouse.Tank> batchTanks, TankPicked picked) {
+        if (batchTanks != null && !batchTanks.isEmpty()) {
+            showTanks(context, batchTanks, true, picked);
+            return;
+        }
+        Integer sessionId = model.getDeliverySessionId();
+        if (sessionId == null || sessionId <= 0) {
+            chooseWarehouseTank(context, model.getShkWarehouseId(), picked);
+            return;
+        }
+        IO.execute(() -> {
+            ShkImport.Result<ShkPrefill> r = DataHelper.getBm2502Prefill(
+                    model.getTruckId(), sessionId, model.getId() != null ? Math.max(0, model.getId()) : 0);
+            List<ShkWarehouse.Tank> tanks = r.ok() ? r.data.getTanks() : null;
+            MAIN.post(() -> {
+                if (tanks != null && !tanks.isEmpty())
+                    showTanks(context, tanks, true, picked);
+                else
+                    chooseWarehouseTank(context, model.getShkWarehouseId(), picked);
+            });
+        });
+    }
+
     /** Bể trong danh sách của kho của mẻ; tải danh sách kho nếu phiên này chưa có. */
-    public static void chooseTank(Context context, Integer warehouseId, Picked<ShkWarehouse.Tank> picked) {
+    private static void chooseWarehouseTank(Context context, Integer warehouseId, TankPicked picked) {
         if (cachedWarehouses != null) {
-            showTanks(context, ShkImport.findWarehouse(cachedWarehouses, warehouseId), picked);
+            showWarehouseTanks(context, ShkImport.findWarehouse(cachedWarehouses, warehouseId), picked);
             return;
         }
         IO.execute(() -> {
@@ -428,13 +468,17 @@ public class ShkImportDialog {
                     return;
                 }
                 cachedWarehouses = r.data;
-                showTanks(context, ShkImport.findWarehouse(r.data, warehouseId), picked);
+                showWarehouseTanks(context, ShkImport.findWarehouse(r.data, warehouseId), picked);
             });
         });
     }
 
-    private static void showTanks(Context context, ShkWarehouse warehouse, Picked<ShkWarehouse.Tank> picked) {
-        List<ShkWarehouse.Tank> tanks = warehouse != null ? warehouse.getActiveTanks() : new ArrayList<>();
+    private static void showWarehouseTanks(Context context, ShkWarehouse warehouse, TankPicked picked) {
+        showTanks(context, warehouse != null ? warehouse.getActiveTanks() : new ArrayList<>(), false, picked);
+    }
+
+    private static void showTanks(Context context, List<ShkWarehouse.Tank> tanks, boolean atBatchTime,
+                                  TankPicked picked) {
         if (tanks.isEmpty()) {
             new AlertDialog.Builder(context).setMessage(R.string.shk_no_tank)
                     .setPositiveButton(android.R.string.ok, null).show();
@@ -442,12 +486,40 @@ public class ShkImportDialog {
         }
         String[] names = new String[tanks.size()];
         for (int i = 0; i < tanks.size(); i++)
-            names[i] = tanks.get(i).getTankName();
+            names[i] = ShkImport.tankLabel(tanks.get(i), atBatchTime);
         new AlertDialog.Builder(context)
                 .setTitle(R.string.shk_choose_tank)
-                .setItems(names, (d, which) -> picked.onPicked(tanks.get(which)))
+                .setItems(names, (d, which) -> picked.onPicked(tanks.get(which), atBatchTime))
                 .setNegativeButton(R.string.back, null)
                 .show();
+    }
+
+    /**
+     * "Chọn phiếu khác": 5 phiếu hoá nghiệm gần nhất của bể tại giờ xuất mẻ. Không tải được
+     * (server chưa có API, mất mạng) thì chuyển sang nhập tay — không bao giờ là ngõ cụt.
+     */
+    public static void chooseReport(Context context, int tankId, Date at,
+                                    Picked<ShkReport> picked, Runnable manual) {
+        IO.execute(() -> {
+            ShkImport.Result<List<ShkReport>> r = DataHelper.getShkTankReports(tankId, at);
+            MAIN.post(() -> {
+                if (!r.ok() || r.data.isEmpty()) {
+                    Logger.appendLog("SHK", "Tank reports tank=" + tankId + " -> " + r.code);
+                    manual.run();
+                    return;
+                }
+                List<ShkReport> reports = r.data;
+                String[] labels = new String[reports.size()];
+                for (int i = 0; i < reports.size(); i++)
+                    labels[i] = ShkImport.reportLabel(reports.get(i));
+                new AlertDialog.Builder(context)
+                        .setTitle(R.string.shk_choose_report)
+                        .setItems(labels, (d, which) -> picked.onPicked(reports.get(which)))
+                        .setNeutralButton(R.string.shk_manual_qc, (d, w) -> manual.run())
+                        .setNegativeButton(R.string.back, null)
+                        .show();
+            });
+        });
     }
 
     /**
