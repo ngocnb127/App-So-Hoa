@@ -32,6 +32,7 @@ import androidx.databinding.DataBindingUtil;
 import androidx.fragment.app.DialogFragment;
 
 import com.megatech.fms.databinding.B2502NewBinding;
+import com.megatech.fms.helpers.B2502TimeRules;
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.model.TruckFuelModel;
@@ -256,25 +257,20 @@ public class B2502NewItemFragement extends DialogFragment {
             return;
         }
 
-        Date startTime = model.getStartTime();
-        Date endTime = model.getEndTime();
-
-        Date testStartTime = model.getTestStartTime();
-        Date testEndTime = model.getTestEndTime();
-        long tenMinutesMillis = 10 * 60 * 1000;
-        if (startTime != null && endTime != null && endTime.getTime() <= startTime.getTime()) {
-            activity.showErrorMessage(R.string.invalid_end_time); // ví dụ: "Giờ kết thúc phải lớn hơn giờ bắt đầu"
-            return; // Dừng lại, không tiếp tục lưu
-        }
-
-        if (testStartTime != null && testEndTime != null && testEndTime.getTime() < (testStartTime.getTime() + tenMinutesMillis)) {
-            activity.showErrorMessage(R.string.invalid_test_end_time); // "Thời gian bắt đầu test phải cách giờ kết thúc nạp ít nhất 10 phút"
-            return;
-
-        }
-        if (endTime != null && testStartTime != null  && testStartTime.getTime() <= endTime.getTime()) {
-            activity.showErrorMessage(R.string.invalid_test_start_time_end_time);
-            return; // Dừng lại, không tiếp tục lưu
+        // Cùng bộ luật với phần tự điền từ Số hoá kho, xem B2502TimeRules.
+        switch (B2502TimeRules.check(model.getStartTime(), model.getEndTime(),
+                model.getTestStartTime(), model.getTestEndTime())) {
+            case END_NOT_AFTER_START:
+                activity.showErrorMessage(R.string.invalid_end_time);
+                return;
+            case TEST_TOO_SHORT:
+                activity.showErrorMessage(R.string.invalid_test_end_time);
+                return;
+            case TEST_START_NOT_AFTER_END:
+                activity.showErrorMessage(R.string.invalid_test_start_time_end_time);
+                return;
+            default:
+                break;
         }
 
         // ID server vẫn bằng 0 cho tới khi đồng bộ xong. Dùng cả localId để tránh
