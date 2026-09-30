@@ -47,11 +47,28 @@ public final class ShkImport {
         public final int code;
         public final T data;
         public final String error;
+        /** Dữ liệu lấy từ bản lưu trên máy vì không gọi được server (offline). */
+        public final boolean fromCache;
 
         Result(int code, T data, String error) {
+            this(code, data, error, false);
+        }
+
+        Result(int code, T data, String error, boolean fromCache) {
             this.code = code;
             this.data = data;
             this.error = error;
+            this.fromCache = fromCache;
+        }
+
+        /** Không gọi server (không có mạng): chỉ dùng bản lưu trên máy, có thể là null. */
+        public static <T> Result<T> offline(T cached) {
+            return new Result<>(0, cached, "Không có mạng, vui lòng nhập tay", cached != null);
+        }
+
+        /** Bản lưu trên máy thay cho lần gọi lỗi; không có bản lưu thì giữ nguyên lỗi. */
+        public Result<T> orCached(T cached) {
+            return ok() || cached == null ? this : new Result<>(code, cached, error, true);
         }
 
         public boolean ok() {
@@ -370,7 +387,7 @@ public final class ShkImport {
         model.setShkDeliveryPersonName(form.getShkDeliveryPersonName());
         model.setShkDeliveryPersonCode(form.getShkDeliveryPersonCode());
         // Nhân viên bảo quản trên phiếu chính là nhân viên kho xuất (chủ dự án chốt 2026-09-30).
-        model.setMaintenanceStaff(form.getShkDeliveryPersonName());
+        model.setMaintenanceStaff(staffLabel(form.getShkDeliveryPersonName(), form.getShkDeliveryPersonCode()));
 
         if (form.getAmount() != null)
             model.setAmount(form.getAmount());
@@ -496,11 +513,46 @@ public final class ShkImport {
         return sb.toString();
     }
 
+    /**
+     * Chữ điền vào ô "Nhân viên bảo quản": {@code Họ tên (Mã NV)}, chủ dự án chốt 2026-09-30.
+     * {@code null} khi không có họ tên.
+     */
+    public static String staffLabel(String fullName, String employeeCode) {
+        if (fullName == null || fullName.trim().isEmpty())
+            return null;
+        String name = fullName.trim();
+        return employeeCode == null || employeeCode.trim().isEmpty()
+                ? name
+                : name + " (" + employeeCode.trim() + ")";
+    }
+
+    /**
+     * Chọn nhân viên bảo quản trong danh sách Số hoá kho: đẩy {@code Họ tên (Mã NV)} vào ô
+     * nhân viên bảo quản. Chỉ phiếu đã gắn mẻ mới gửi kèm Id nhân viên SHK: server kiểm tra
+     * nhân viên theo kho của mẻ, phiếu nhập tay không có mẻ để đối chiếu.
+     */
     public static void applyStaff(TruckFuelModel model, ShkStaff staff) {
-        model.setShkDeliveryPersonId(staff.getCustomerId());
-        model.setShkDeliveryPersonName(staff.getFullName());
-        model.setShkDeliveryPersonCode(staff.getEmployeeCode());
-        model.setMaintenanceStaff(staff.getFullName());
+        if (isLinked(model)) {
+            model.setShkDeliveryPersonId(staff.getCustomerId());
+            model.setShkDeliveryPersonName(staff.getFullName());
+            model.setShkDeliveryPersonCode(staff.getEmployeeCode());
+        }
+        model.setMaintenanceStaff(staffLabel(staff.getFullName(), staff.getEmployeeCode()));
+    }
+
+    /**
+     * Kho để lấy danh sách nhân viên bảo quản: kho của mẻ đã gắn, rồi kho chọn lần trước, rồi
+     * kho theo sân bay của xe. {@code null} khi chưa biết kho nào (chưa từng tải danh sách kho).
+     */
+    public static Integer staffWarehouseId(TruckFuelModel model, Integer lastWarehouseId,
+                                           List<ShkWarehouse> warehouses, String airportCode) {
+        if (model.getShkWarehouseId() != null)
+            return model.getShkWarehouseId();
+        if (lastWarehouseId != null)
+            return lastWarehouseId;
+        if (warehouses == null || warehouses.isEmpty())
+            return null;
+        return warehouses.get(defaultWarehouseIndex(warehouses, airportCode)).getWarehouseId();
     }
 
     /** Phiếu đã gắn mẻ thì bể phải chọn trong danh sách của kho, không gõ tay. */

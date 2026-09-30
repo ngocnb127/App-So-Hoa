@@ -23,12 +23,14 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.helpers.DateUtils;
 import com.megatech.fms.helpers.Logger;
+import com.megatech.fms.helpers.ShkCache;
 import com.megatech.fms.helpers.ShkImport;
 import com.megatech.fms.model.TruckFuelModel;
 import com.megatech.fms.model.TruckModel;
@@ -234,6 +236,7 @@ public class ShkImportDialog {
             public void onItemSelected(AdapterView<?> parent, View v, int position, long id) {
                 warehouse = (ShkWarehouse) parent.getItemAtPosition(position);
                 lastWarehouseId = warehouse.getWarehouseId();
+                ShkCache.putLastWarehouseId(lastWarehouseId);
                 bindPorts();
             }
 
@@ -435,14 +438,14 @@ public class ShkImportDialog {
      * </ol>
      */
     public static void chooseTank(Context context, TruckFuelModel model,
-                                  List<ShkWarehouse.Tank> batchTanks, TankPicked picked) {
+                                  List<ShkWarehouse.Tank> batchTanks, TankPicked picked, Runnable manual) {
         if (batchTanks != null && !batchTanks.isEmpty()) {
-            showTanks(context, batchTanks, true, picked);
+            showTanks(context, batchTanks, true, picked, manual);
             return;
         }
         Integer sessionId = model.getDeliverySessionId();
-        if (sessionId == null || sessionId <= 0) {
-            chooseWarehouseTank(context, model.getShkWarehouseId(), picked);
+        if (sessionId == null || sessionId <= 0 || !hasValidatedInternet(context)) {
+            chooseWarehouseTank(context, model.getShkWarehouseId(), picked, manual);
             return;
         }
         IO.execute(() -> {
@@ -451,42 +454,49 @@ public class ShkImportDialog {
             List<ShkWarehouse.Tank> tanks = r.ok() ? r.data.getTanks() : null;
             MAIN.post(() -> {
                 if (tanks != null && !tanks.isEmpty())
-                    showTanks(context, tanks, true, picked);
+                    showTanks(context, tanks, true, picked, manual);
                 else
-                    chooseWarehouseTank(context, model.getShkWarehouseId(), picked);
+                    chooseWarehouseTank(context, model.getShkWarehouseId(), picked, manual);
             });
         });
     }
 
     /** Bể trong danh sách của kho của mẻ; tải danh sách kho nếu phiên này chưa có. */
-    private static void chooseWarehouseTank(Context context, Integer warehouseId, TankPicked picked) {
+    private static void chooseWarehouseTank(Context context, Integer warehouseId, TankPicked picked,
+                                            Runnable manual) {
         if (cachedWarehouses != null) {
-            showWarehouseTanks(context, ShkImport.findWarehouse(cachedWarehouses, warehouseId), picked);
+            showWarehouseTanks(context, ShkImport.findWarehouse(cachedWarehouses, warehouseId), picked, manual);
             return;
         }
+        final boolean online = hasValidatedInternet(context);
         IO.execute(() -> {
-            ShkImport.Result<List<ShkWarehouse>> r = DataHelper.getShkWarehouses();
+            ShkImport.Result<List<ShkWarehouse>> r = online
+                    ? DataHelper.getShkWarehouses() : ShkImport.Result.offline(ShkCache.getWarehouses());
             MAIN.post(() -> {
                 if (!r.ok()) {
-                    new AlertDialog.Builder(context).setMessage(r.error)
-                            .setPositiveButton(android.R.string.ok, null).show();
+                    // Không lấy được danh sách bể: vẫn phải nhập được, mở ô gõ tay.
+                    Toast.makeText(context, r.error, Toast.LENGTH_LONG).show();
+                    manual.run();
                     return;
                 }
-                cachedWarehouses = r.data;
-                showWarehouseTanks(context, ShkImport.findWarehouse(r.data, warehouseId), picked);
+                if (!r.fromCache)
+                    cachedWarehouses = r.data;
+                showWarehouseTanks(context, ShkImport.findWarehouse(r.data, warehouseId), picked, manual);
             });
         });
     }
 
-    private static void showWarehouseTanks(Context context, ShkWarehouse warehouse, TankPicked picked) {
-        showTanks(context, warehouse != null ? warehouse.getActiveTanks() : new ArrayList<>(), false, picked);
+    private static void showWarehouseTanks(Context context, ShkWarehouse warehouse, TankPicked picked,
+                                           Runnable manual) {
+        showTanks(context, warehouse != null ? warehouse.getActiveTanks() : new ArrayList<>(), false,
+                picked, manual);
     }
 
     private static void showTanks(Context context, List<ShkWarehouse.Tank> tanks, boolean atBatchTime,
-                                  TankPicked picked) {
+                                  TankPicked picked, Runnable manual) {
         if (tanks.isEmpty()) {
-            new AlertDialog.Builder(context).setMessage(R.string.shk_no_tank)
-                    .setPositiveButton(android.R.string.ok, null).show();
+            Toast.makeText(context, R.string.shk_no_tank, Toast.LENGTH_LONG).show();
+            manual.run();
             return;
         }
         String[] names = new String[tanks.size()];
@@ -495,6 +505,7 @@ public class ShkImportDialog {
         new AlertDialog.Builder(context)
                 .setTitle(R.string.shk_choose_tank)
                 .setItems(names, (d, which) -> picked.onPicked(tanks.get(which), atBatchTime))
+                .setNeutralButton(R.string.shk_manual, (d, w) -> manual.run())
                 .setNegativeButton(R.string.back, null)
                 .show();
     }
@@ -505,6 +516,10 @@ public class ShkImportDialog {
      */
     public static void chooseReport(Context context, int tankId, Date at,
                                     Picked<ShkReport> picked, Runnable manual) {
+        if (!hasValidatedInternet(context)) {
+            manual.run(); // offline: nhập tay ngay, không chờ hết timeout
+            return;
+        }
         IO.execute(() -> {
             ShkImport.Result<List<ShkReport>> r = DataHelper.getShkTankReports(tankId, at);
             MAIN.post(() -> {
@@ -528,43 +543,88 @@ public class ShkImportDialog {
     }
 
     /**
-     * Nhân viên kho: tải cả danh sách một lần cho mỗi kho rồi lọc trên máy (kho HAN khoảng
-     * 123 người). Người được gợi ý mà không có trong danh sách vẫn hiện ở đầu.
+     * Có Internet thật (mạng đã được Android xác nhận). Wi-Fi của đồng hồ LCR không ra Internet:
+     * gọi server qua đó phải chờ hết timeout, nên coi như không có mạng và dùng bản lưu ngay.
      */
-    public static void chooseStaff(Context context, TruckFuelModel model, Picked<ShkStaff> picked) {
-        Integer warehouseId = model.getShkWarehouseId();
-        if (warehouseId == null)
-            return;
-        List<ShkStaff> cached;
-        synchronized (cachedStaff) {
-            cached = cachedStaff.get(warehouseId);
+    private static boolean hasValidatedInternet(Context context) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network network = cm != null ? cm.getActiveNetwork() : null;
+            NetworkCapabilities caps = network != null ? cm.getNetworkCapabilities(network) : null;
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception ex) {
+            return true;
         }
-        if (cached != null) {
-            showStaff(context, cached, model, picked);
-            return;
-        }
+    }
+
+    /**
+     * Nhân viên bảo quản: chọn trong danh sách nhân viên Số hoá kho, điền {@code Họ tên (Mã NV)}.
+     *
+     * <p>Kho lấy theo mẻ đã gắn, rồi kho chọn lần trước, rồi kho theo sân bay của xe. Danh sách
+     * tải cả kho một lần (kho HAN khoảng 123 người) rồi lọc trên máy, và lưu một bản trên máy.
+     * Không có mạng / Số hoá kho lỗi thì dùng bản lưu; không có bản lưu thì gọi {@code manual}
+     * để người dùng nhập tay — ô này không bao giờ bị khoá vì mất mạng.
+     */
+    public static void chooseStaff(Context context, TruckFuelModel model, Picked<ShkStaff> picked,
+                                   Runnable manual) {
+        final boolean online = hasValidatedInternet(context);
+        final String airport = setting().getAirportCode();
         IO.execute(() -> {
-            ShkImport.Result<List<ShkStaff>> r = DataHelper.getShkStaff(warehouseId);
+            List<ShkWarehouse> warehouses = cachedWarehouses != null ? cachedWarehouses : ShkCache.getWarehouses();
+            Integer last = lastWarehouseId != null ? lastWarehouseId : ShkCache.getLastWarehouseId();
+            Integer warehouseId = ShkImport.staffWarehouseId(model, last, warehouses, airport);
+            if (warehouseId == null && online) {
+                ShkImport.Result<List<ShkWarehouse>> w = DataHelper.getShkWarehouses();
+                if (w.ok()) {
+                    cachedWarehouses = w.data;
+                    warehouseId = ShkImport.staffWarehouseId(model, null, w.data, airport);
+                }
+            }
+            if (warehouseId == null) {
+                MAIN.post(manual);
+                return;
+            }
+            final int id = warehouseId;
+            List<ShkStaff> inMemory;
+            synchronized (cachedStaff) {
+                inMemory = cachedStaff.get(id);
+            }
+            ShkImport.Result<List<ShkStaff>> r = inMemory != null
+                    ? ShkImport.Result.offline(inMemory)
+                    : online ? DataHelper.getShkStaff(id) : ShkImport.Result.offline(ShkCache.getStaff(id));
+            boolean fromDevice = inMemory == null && r.fromCache;
+            if (r.ok() && !r.fromCache) {
+                synchronized (cachedStaff) {
+                    cachedStaff.put(id, r.data);
+                }
+            }
+            ShkWarehouse warehouse = ShkImport.findWarehouse(warehouses, id);
+            String title = context.getString(R.string.shk_choose_staff)
+                    + (warehouse != null ? " – " + warehouse.getWarehouseCode() : "");
             MAIN.post(() -> {
-                if (!r.ok()) {
-                    new AlertDialog.Builder(context).setMessage(r.error)
-                            .setPositiveButton(android.R.string.ok, null).show();
+                if (!r.ok() || r.data.isEmpty()) {
+                    Toast.makeText(context, r.ok() ? context.getString(R.string.shk_no_staff) : r.error,
+                            Toast.LENGTH_LONG).show();
+                    manual.run();
                     return;
                 }
-                synchronized (cachedStaff) {
-                    cachedStaff.put(warehouseId, r.data);
-                }
-                showStaff(context, r.data, model, picked);
+                showStaff(context, title, r.data, fromDevice, model, picked, manual);
             });
         });
     }
 
-    private static void showStaff(Context context, List<ShkStaff> staff, TruckFuelModel model,
-                                  Picked<ShkStaff> picked) {
+    private static void showStaff(Context context, String title, List<ShkStaff> staff, boolean fromDevice,
+                                  TruckFuelModel model, Picked<ShkStaff> picked, Runnable manual) {
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
         box.setPadding(pad, pad, pad, 0);
+        if (fromDevice) {
+            TextView note = new TextView(context);
+            note.setText(R.string.shk_staff_offline);
+            note.setTextColor(Color.parseColor("#8a6d00"));
+            box.addView(note);
+        }
         EditText search = new EditText(context);
         search.setHint(R.string.shk_search_staff);
         search.setSingleLine(true);
@@ -590,8 +650,9 @@ public class ShkImportDialog {
         });
 
         AlertDialog d = new AlertDialog.Builder(context)
-                .setTitle(R.string.shk_choose_staff)
+                .setTitle(title)
                 .setView(box)
+                .setNeutralButton(R.string.shk_manual, (dialog, w) -> manual.run())
                 .setNegativeButton(R.string.back, null)
                 .create();
         list.setOnItemClickListener((parent, v, position, id) -> {

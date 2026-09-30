@@ -1002,7 +1002,10 @@
     <string name="shk_unlink_message">Phiếu sẽ không còn gắn mẻ #%d; mẻ được trả lại danh sách để phiếu khác lấy. Các số đã điền (số lượng, giờ, bể, số CN, nhân viên bảo quản) giữ nguyên để bạn sửa tay. Bấm Lưu để áp dụng.</string>
     <string name="shk_unlink">Bỏ liên kết</string>
     <string name="shk_choose_tank">Chọn bể xuất</string>
-    <string name="shk_choose_staff">Chọn nhân viên kho xuất</string>
+    <string name="shk_choose_staff">Chọn nhân viên bảo quản</string>
+    <string name="shk_manual">Nhập tay</string>
+    <string name="shk_staff_offline">Không kết nối được Số hoá kho: đang dùng danh sách lưu trên máy.</string>
+    <string name="shk_no_staff">Kho chưa có danh sách nhân viên, vui lòng nhập tay</string>
     <string name="shk_search_staff">Tìm theo họ tên hoặc mã nhân viên</string>
     <string name="shk_no_tank">Kho chưa có bể đang hoạt động</string>
     <string name="shk_choose_report">Chọn phiếu hoá nghiệm của bể</string>

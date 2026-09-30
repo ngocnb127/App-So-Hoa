@@ -197,7 +197,7 @@ public class ShkImportTest {
         assertTrue(json, json.contains("\"DeliverySessionId\":0"));
         assertEquals("số liệu đã điền giữ nguyên để sửa tay", 4692.0, model.getAmount(), 0);
         assertEquals("TK-3", model.getTankNo());
-        assertEquals("Chu Văn Bài", model.getMaintenanceStaff());
+        assertEquals("Chu Văn Bài (200105010)", model.getMaintenanceStaff());
         assertEquals(at(29, 20, 26, 23), model.getStartTime());
     }
 
@@ -236,7 +236,8 @@ public class ShkImportTest {
         assertEquals("TK-3", model.getTankNo());
         assertEquals(Integer.valueOf(99), model.getShkTankId());
         assertEquals(Integer.valueOf(1431), model.getShkDeliveryPersonId());
-        assertEquals("nhân viên bảo quản chính là nhân viên kho xuất", "Chu Văn Bài", model.getMaintenanceStaff());
+        assertEquals("nhân viên bảo quản chính là nhân viên kho xuất, dạng Họ tên (Mã NV)",
+                "Chu Văn Bài (200105010)", model.getMaintenanceStaff());
         assertEquals("200105010", model.getShkDeliveryPersonCode());
         assertEquals(Integer.valueOf(10), model.getShkWarehouseId());
         assertEquals(Double.valueOf(81307232.0), model.getTruckMeterEnd());
@@ -275,8 +276,79 @@ public class ShkImportTest {
         assertEquals(Integer.valueOf(161), model.getShkTankId());
         assertEquals("K3-T3", model.getTankNo());
         ShkImport.applyStaff(model, new ShkStaff(77, "Nguyễn Văn A", "300"));
-        assertEquals("chọn nhân viên kho thì điền vào ô nhân viên bảo quản", "Nguyễn Văn A", model.getMaintenanceStaff());
+        assertEquals("chọn nhân viên kho thì điền vào ô nhân viên bảo quản", "Nguyễn Văn A (300)", model.getMaintenanceStaff());
         assertEquals(Integer.valueOf(77), model.getShkDeliveryPersonId());
+    }
+
+    // ------------------------------------------------------------------ nhân viên bảo quản
+
+    /** Chủ dự án chốt 2026-09-30: chọn từ Số hoá kho, điền chữ "Họ tên (Mã NV)" vào ô nhân viên bảo quản. */
+    @Test
+    public void nhanVienBaoQuanDangHoTenMaNhanVien() {
+        assertEquals("Chu Văn Bài (200105010)", ShkImport.staffLabel(" Chu Văn Bài ", "200105010"));
+        assertEquals("không có mã thì chỉ họ tên", "Chu Văn Bài", ShkImport.staffLabel("Chu Văn Bài", " "));
+        assertNull(ShkImport.staffLabel(null, "200105010"));
+    }
+
+    @Test
+    public void phieuNhapTayChonNhanVienChiDienChuKhongGuiIdSHK() {
+        TruckFuelModel manual = new TruckFuelModel();
+        ShkImport.applyStaff(manual, new ShkStaff(77, "Nguyễn Văn A", "300"));
+
+        assertEquals("Nguyễn Văn A (300)", manual.getMaintenanceStaff());
+        assertNull("phiếu không gắn mẻ thì server không có kho để đối chiếu nhân viên",
+                manual.getShkDeliveryPersonId());
+        assertFalse(manual.toJson().contains("ShkDeliveryPersonId"));
+    }
+
+    @Test
+    public void khoLayDanhSachNhanVien() {
+        List<ShkWarehouse> list = ShkImport.parseWarehouses(new HttpResponse(200, WAREHOUSES)).data;
+        TruckFuelModel manual = new TruckFuelModel();
+        assertEquals("phiếu nhập tay: kho theo sân bay của xe", Integer.valueOf(10),
+                ShkImport.staffWarehouseId(manual, null, list, "HAN"));
+        assertEquals("ưu tiên kho chọn lần trước", Integer.valueOf(23),
+                ShkImport.staffWarehouseId(manual, 23, list, "HAN"));
+        assertNull("chưa từng tải danh sách kho thì không đoán", ShkImport.staffWarehouseId(manual, null, null, "HAN"));
+
+        TruckFuelModel linked = new TruckFuelModel();
+        ShkImport.applyPrefill(linked, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+        assertEquals("phiếu gắn mẻ: kho của mẻ", Integer.valueOf(10),
+                ShkImport.staffWarehouseId(linked, 23, list, "SGN"));
+    }
+
+    /**
+     * Không có mạng / Số hoá kho lỗi: vẫn chọn được nhân viên từ danh sách lưu lần trước.
+     * Chưa từng lưu thì trả lỗi để màn hình mở ô nhập tay.
+     */
+    @Test
+    public void matMangVanDungDanhSachNhanVienDaLuu() {
+        final HttpResponse[] next = {new HttpResponse(200,
+                "[{\"WarehouseId\":10,\"CustomerId\":1431,\"FullName\":\"Chu Văn Bài\",\"EmployeeCode\":\"200105010\"}]")};
+        HttpClient http = new HttpClient("test-token") {
+            @Override
+            public HttpResponse getShkStaff(int warehouseId, String q) {
+                return next[0];
+            }
+        };
+        DataHelper.installTestDependencies(null, http);
+        try {
+            ShkImport.Result<List<ShkStaff>> online = DataHelper.getShkStaff(10);
+            assertTrue(online.ok());
+            assertFalse(online.fromCache);
+
+            next[0] = new HttpResponse(502, null); // mất mạng
+            ShkImport.Result<List<ShkStaff>> offline = DataHelper.getShkStaff(10);
+            assertTrue("mất mạng vẫn phải có danh sách đã lưu", offline.ok());
+            assertTrue(offline.fromCache);
+            assertEquals("Chu Văn Bài", offline.data.get(0).getFullName());
+
+            ShkImport.Result<List<ShkStaff>> never = DataHelper.getShkStaff(99);
+            assertFalse("kho chưa từng lưu: báo lỗi để màn hình cho nhập tay", never.ok());
+            assertFalse(ShkImport.Result.offline(ShkCache.getStaff(99)).ok());
+        } finally {
+            DataHelper.resetTestDependencies();
+        }
     }
 
     @Test

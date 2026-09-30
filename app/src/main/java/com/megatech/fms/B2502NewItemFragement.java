@@ -230,21 +230,16 @@ public class B2502NewItemFragement extends DialogFragment {
                     chooseShkTank(false);
                     break;
                 }
-                m_Title = getString(R.string.update_tank_no);
-                showEditDialog(id, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+                editTankNo();
                 break;
             case R.id.b2502_new_ticket_no:
                 m_Title = getString(R.string.update_ticket_no);
                 showEditDialog(id, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
                 break;
             case R.id.b2502_new_maintenance_staff:
-                // Nhân viên bảo quản chính là nhân viên kho xuất của mẻ: chọn trong danh sách của kho.
-                if (ShkImport.isLinked(model)) {
-                    chooseShkStaff();
-                    break;
-                }
-                m_Title = getString(R.string.update_maintenance_staff);
-                showEditDialog(id, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+                // Chọn trong danh sách nhân viên Số hoá kho (có bản lưu trên máy khi offline);
+                // không có danh sách thì nhập tay.
+                chooseShkStaff();
                 break;
             case R.id.b2502_new_qc_no:
                 // Phiếu gắn mẻ đã chọn bể: chọn phiếu hoá nghiệm khác của bể, hoặc nhập tay.
@@ -350,17 +345,32 @@ public class B2502NewItemFragement extends DialogFragment {
                         .setPositiveButton(android.R.string.ok, null).show();
             if (thenStaff && model.getShkDeliveryPersonId() == null)
                 chooseShkStaff();
+        }, () -> {
+            if (isAdded()) editTankNo();
         });
     }
 
     private void chooseShkStaff() {
-        if (!ShkImport.isLinked(model))
-            return;
         ShkImportDialog.chooseStaff(requireContext(), model, staff -> {
             if (!isAdded()) return;
             ShkImport.applyStaff(model, staff);
             updateBinding();
+        }, () -> {
+            if (isAdded()) editMaintenanceStaff();
         });
+    }
+
+    /** Gõ tay số bể: dùng khi không có mạng hoặc không lấy được danh sách bể. */
+    private void editTankNo() {
+        m_Title = getString(R.string.update_tank_no);
+        showEditDialog(R.id.b2502_new_tank_no, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+    }
+
+    /** Gõ tay nhân viên bảo quản: dùng khi không có mạng và máy chưa lưu danh sách nhân viên. */
+    private void editMaintenanceStaff() {
+        m_Title = getString(R.string.update_maintenance_staff);
+        showEditDialog(R.id.b2502_new_maintenance_staff,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
     }
 
     private void save() {

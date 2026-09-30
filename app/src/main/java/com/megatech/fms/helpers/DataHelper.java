@@ -4390,12 +4390,23 @@ public class DataHelper {
     // Gọi ngoài luồng giao diện. Lần gọi đầu có lúc mất 9–15 giây (server đọc SHK qua linked
     // server); HttpClient để read timeout 30 giây.
 
+    // Kho và nhân viên còn lưu một bản trên máy (ShkCache): mất mạng hoặc Số hoá kho lỗi vẫn
+    // chọn được nhân viên bảo quản; không có bản lưu thì màn hình cho nhập tay.
+
     public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkWarehouse>> getShkWarehouses() {
-        return ShkImport.parseWarehouses(requireHttpClient().getShkWarehouses());
+        ShkImport.Result<List<com.megatech.fms.model.shk.ShkWarehouse>> r =
+                ShkImport.parseWarehouses(requireHttpClient().getShkWarehouses());
+        if (r.ok())
+            ShkCache.putWarehouses(r.data);
+        return r.orCached(ShkCache.getWarehouses());
     }
 
     public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkStaff>> getShkStaff(int warehouseId) {
-        return ShkImport.parseStaff(requireHttpClient().getShkStaff(warehouseId, ""));
+        ShkImport.Result<List<com.megatech.fms.model.shk.ShkStaff>> r =
+                ShkImport.parseStaff(requireHttpClient().getShkStaff(warehouseId, ""));
+        if (r.ok())
+            ShkCache.putStaff(warehouseId, r.data);
+        return r.orCached(ShkCache.getStaff(warehouseId));
     }
 
     public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkDeliverySession>> getShkDeliverySessions(
