@@ -177,19 +177,43 @@ public final class ShkImport {
     }
 
     /**
-     * Chỉ các kho thuộc sân bay của xe (chủ dự án chốt 2026-09-30): xe ở sân bay nào chỉ lấy
-     * được mẻ, bể, nhân viên của kho sân bay đó. Tân Sơn Nhất có hai kho, {@code SGN1} (K1) và
-     * {@code SGN} (K3), nên chọn được cả hai. Xe chưa có mã sân bay thì không lọc.
+     * Chỉ các kho thuộc sân bay của tài khoản đang đăng nhập (chủ dự án chốt 2026-09-30): lấy
+     * được mẻ, bể, nhân viên của kho sân bay đó thôi. Tân Sơn Nhất có hai kho, {@code SGN1} (K1)
+     * và {@code SGN} (K3), nên chọn được cả hai. Không biết sân bay thì khoá hết (danh sách
+     * rỗng) — người dùng nhập tay, không được lấy nhầm kho sân bay khác.
      */
     public static List<ShkWarehouse> warehousesForAirport(List<ShkWarehouse> warehouses, String airportCode) {
         List<ShkWarehouse> out = new ArrayList<>();
-        if (warehouses == null)
-            return out;
         String airport = airportCode == null ? "" : airportCode.trim().toUpperCase(Locale.ROOT);
+        if (warehouses == null || airport.isEmpty())
+            return out;
         for (ShkWarehouse w : warehouses)
-            if (airport.isEmpty() || airport.equals(airportOf(w.getWarehouseCode())))
+            if (airport.equals(airportOf(w.getWarehouseCode())))
                 out.add(w);
         return out;
+    }
+
+    /**
+     * Mã sân bay của tài khoản đang đăng nhập. Đăng nhập trả {@code AirportId} (tin cậy) và
+     * {@code Airport} (có khi là tên chi nhánh), nên tra mã theo Id trong bảng sân bay trên máy;
+     * không tra được thì dùng chữ {@code Airport} nếu đúng là một mã sân bay, cuối cùng là mã
+     * sân bay cài cho xe. {@code null} khi không xác định được.
+     */
+    public static String loginAirportCode(List<com.megatech.fms.model.AirportsModel> airports,
+                                          int userAirportId, String userAirport, String truckAirportCode) {
+        if (airports != null) {
+            for (com.megatech.fms.model.AirportsModel a : airports)
+                if (userAirportId > 0 && a.getId() != null && a.getId() == userAirportId
+                        && a.getCode() != null && !a.getCode().trim().isEmpty())
+                    return a.getCode().trim().toUpperCase(Locale.ROOT);
+            String text = userAirport == null ? "" : userAirport.trim();
+            for (com.megatech.fms.model.AirportsModel a : airports)
+                if (!text.isEmpty() && a.getCode() != null && a.getCode().trim().equalsIgnoreCase(text))
+                    return a.getCode().trim().toUpperCase(Locale.ROOT);
+        }
+        if (truckAirportCode != null && !truckAirportCode.trim().isEmpty())
+            return truckAirportCode.trim().toUpperCase(Locale.ROOT);
+        return null;
     }
 
     public static ShkWarehouse findWarehouse(List<ShkWarehouse> warehouses, Integer warehouseId) {
@@ -417,8 +441,9 @@ public final class ShkImport {
         // Nhân viên bảo quản trên phiếu chính là nhân viên kho xuất (chủ dự án chốt 2026-09-30).
         model.setMaintenanceStaff(staffLabel(form.getShkDeliveryPersonName(), form.getShkDeliveryPersonCode()));
 
+        // Số GL của mẻ làm tròn tới gallon (chủ dự án chốt 2026-09-30): 4.003,4 -> 4.003.
         if (form.getAmount() != null)
-            model.setAmount(form.getAmount());
+            model.setAmount(Math.round(form.getAmount()));
         if (form.getQcNo() != null && !form.getQcNo().trim().isEmpty())
             model.setQcNo(form.getQcNo().trim());
         if (form.getAccumulateRefuelAmount() != null)
@@ -578,7 +603,7 @@ public final class ShkImport {
         if (model.getShkWarehouseId() != null)
             return model.getShkWarehouseId();
         List<ShkWarehouse> allowed = warehousesForAirport(warehouses, airportCode);
-        if (lastWarehouseId != null && (warehouses == null || findWarehouse(allowed, lastWarehouseId) != null))
+        if (lastWarehouseId != null && findWarehouse(allowed, lastWarehouseId) != null)
             return lastWarehouseId;
         return allowed.isEmpty() ? null : allowed.get(0).getWarehouseId();
     }

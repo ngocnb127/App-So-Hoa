@@ -33,7 +33,9 @@ import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.helpers.ShkCache;
 import com.megatech.fms.helpers.ShkImport;
 import com.megatech.fms.model.TruckFuelModel;
+import com.megatech.fms.model.AirportsModel;
 import com.megatech.fms.model.TruckModel;
+import com.megatech.fms.model.UserInfo;
 import com.megatech.fms.model.shk.ShkDeliverySession;
 import com.megatech.fms.model.shk.ShkPrefill;
 import com.megatech.fms.model.shk.ShkReport;
@@ -88,6 +90,8 @@ public class ShkImportDialog {
     private Date to;
     private ShkWarehouse warehouse;
     private ShkWarehouse.DischargePort port;
+    /** Mã sân bay của tài khoản đang đăng nhập; {@code null} = không xác định, khoá mọi kho. */
+    private String airport;
     /** Chỉ nhận kết quả của lần tải mới nhất, bỏ kết quả về muộn của lần chọn trước. */
     private int requestSeq;
 
@@ -155,10 +159,38 @@ public class ShkImportDialog {
         if (dialog.getWindow() != null)
             dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 
-        if (cachedWarehouses != null)
-            bindWarehouses(cachedWarehouses);
-        else
-            loadWarehouses();
+        // Mã sân bay của tài khoản tra trong Room: làm ngoài luồng giao diện rồi mới lọc kho.
+        busy(true, context.getString(R.string.shk_loading));
+        IO.execute(() -> {
+            String code = loginAirportCode();
+            MAIN.post(() -> {
+                if (!alive()) return;
+                airport = code;
+                if (cachedWarehouses != null)
+                    bindWarehouses(cachedWarehouses);
+                else
+                    loadWarehouses();
+            });
+        });
+    }
+
+    /**
+     * Mã sân bay của tài khoản đang đăng nhập, xem {@link ShkImport#loginAirportCode}. Đọc bảng
+     * sân bay trong Room nên chỉ gọi ngoài luồng giao diện; offline vẫn tra được.
+     */
+    private static String loginAirportCode() {
+        List<AirportsModel> airports = null;
+        try {
+            airports = DataHelper.getAirports();
+        } catch (Exception ex) {
+            Logger.appendLog("SHK", "Airports lookup failed: " + ex.getMessage());
+        }
+        UserInfo user = FMSApplication.getApplication().getUser();
+        TruckModel truck = setting();
+        return ShkImport.loginAirportCode(airports,
+                user != null ? user.getAirportId() : 0,
+                user != null ? user.getAirport() : null,
+                truck != null ? truck.getAirportCode() : null);
     }
 
     private boolean alive() {
@@ -216,8 +248,7 @@ public class ShkImportDialog {
     }
 
     private void bindWarehouses(List<ShkWarehouse> all) {
-        // Chỉ kho của sân bay xe; Tân Sơn Nhất có hai kho K1, K3.
-        String airport = setting().getAirportCode();
+        // Chỉ kho của sân bay đang đăng nhập; Tân Sơn Nhất có hai kho K1, K3.
         List<ShkWarehouse> warehouses = ShkImport.warehousesForAirport(all, airport);
         ArrayAdapter<ShkWarehouse> adapter = new ArrayAdapter<>(context,
                 android.R.layout.simple_spinner_item, warehouses);
@@ -230,7 +261,7 @@ public class ShkImportDialog {
         for (int i = 0; preferred != null && i < warehouses.size(); i++)
             if (warehouses.get(i).getWarehouseId() == preferred) index = i;
         if (index < 0)
-            index = ShkImport.defaultWarehouseIndex(warehouses, setting().getAirportCode());
+            index = ShkImport.defaultWarehouseIndex(warehouses, airport);
         if (!warehouses.isEmpty())
             warehouseSpinner.setSelection(index);
 
@@ -248,7 +279,8 @@ public class ShkImportDialog {
             }
         });
         if (warehouses.isEmpty())
-            fail(context.getString(R.string.shk_no_warehouse, airport));
+            fail(airport == null ? context.getString(R.string.shk_no_airport)
+                    : context.getString(R.string.shk_no_warehouse, airport));
     }
 
     private void bindPorts() {
@@ -571,8 +603,8 @@ public class ShkImportDialog {
     public static void chooseStaff(Context context, TruckFuelModel model, Picked<ShkStaff> picked,
                                    Runnable manual) {
         final boolean online = hasValidatedInternet(context);
-        final String airport = setting().getAirportCode();
         IO.execute(() -> {
+            String airport = loginAirportCode();
             List<ShkWarehouse> warehouses = cachedWarehouses != null ? cachedWarehouses : ShkCache.getWarehouses();
             Integer last = lastWarehouseId != null ? lastWarehouseId : ShkCache.getLastWarehouseId();
             Integer warehouseId = ShkImport.staffWarehouseId(model, last, warehouses, airport);

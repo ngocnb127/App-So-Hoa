@@ -325,7 +325,42 @@ public class ShkImportTest {
 
         assertTrue("sân bay không có kho thì danh sách rỗng",
                 ShkImport.warehousesForAirport(all, "PQC").isEmpty());
-        assertEquals("xe chưa có mã sân bay thì không lọc", 5, ShkImport.warehousesForAirport(all, null).size());
+        assertTrue("không xác định được sân bay thì khoá hết, không lấy nhầm kho sân bay khác",
+                ShkImport.warehousesForAirport(all, null).isEmpty());
+    }
+
+    private static com.megatech.fms.model.AirportsModel airport(int id, String code) {
+        com.megatech.fms.model.AirportsModel a = new com.megatech.fms.model.AirportsModel();
+        a.setId(id);
+        a.setCode(code);
+        return a;
+    }
+
+    /** Sân bay lấy theo tài khoản đang đăng nhập (AirportId), không theo cài đặt xe. */
+    @Test
+    public void sanBayTheoTaiKhoanDangNhap() {
+        List<com.megatech.fms.model.AirportsModel> airports = Arrays.asList(airport(1, "HAN"), airport(3, "SGN"));
+        assertEquals("tra mã theo AirportId của tài khoản", "SGN",
+                ShkImport.loginAirportCode(airports, 3, "Chi nhánh miền Nam", "HAN"));
+        assertEquals("Airport là mã sân bay thì dùng được", "HAN",
+                ShkImport.loginAirportCode(airports, 0, "han", "SGN"));
+        assertEquals("không tra được tài khoản thì dùng sân bay cài cho xe", "DAD",
+                ShkImport.loginAirportCode(airports, 99, "Chi nhánh", "dad"));
+        assertEquals("bảng sân bay chưa đồng bộ vẫn dùng được sân bay của xe", "DAD",
+                ShkImport.loginAirportCode(null, 3, null, "DAD"));
+        assertNull(ShkImport.loginAirportCode(null, 0, null, " "));
+    }
+
+    /** Chủ dự án chốt 2026-09-30: số GL của mẻ làm tròn khi điền vào phiếu. */
+    @Test
+    public void soGallonCuaMeDuocLamTron() {
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(PREFILL.replace("\"Amount\": 4692.00", "\"Amount\": 4003.4")).getForm(),
+                at(30, 9, 0, 0));
+        assertEquals(4003.0, model.getAmount(), 0);
+        ShkImport.applyPrefill(model, prefill(PREFILL.replace("\"Amount\": 4692.00", "\"Amount\": 4003.5")).getForm(),
+                at(30, 9, 0, 0));
+        assertEquals("từ 0,5 làm tròn lên", 4004.0, model.getAmount(), 0);
     }
 
     @Test
