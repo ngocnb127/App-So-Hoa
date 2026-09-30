@@ -301,6 +301,33 @@ public class ShkImportTest {
         assertFalse(manual.toJson().contains("ShkDeliveryPersonId"));
     }
 
+    /**
+     * Chủ dự án chốt 2026-09-30: xe chỉ chọn được kho của sân bay mình; riêng Tân Sơn Nhất
+     * chọn được cả SGN K1 ({@code SGN1}) và SGN K3 ({@code SGN}).
+     */
+    @Test
+    public void chiChonKhoCuaSanBayXeTanSonNhatDuocHaiKho() {
+        List<ShkWarehouse> all = ShkImport.parseWarehouses(new HttpResponse(200, "["
+                + "{\"WarehouseId\":23,\"WarehouseCode\":\"SGN\",\"WarehouseName\":\"Tân Sơn Nhất – K3\"},"
+                + "{\"WarehouseId\":21,\"WarehouseCode\":\"SGN1\",\"WarehouseName\":\"Tân Sơn Nhất – K1\"},"
+                + "{\"WarehouseId\":10,\"WarehouseCode\":\"HAN\",\"WarehouseName\":\"Nội Bài\"},"
+                + "{\"WarehouseId\":30,\"WarehouseCode\":\"DAD\",\"WarehouseName\":\"Đà Nẵng\"},"
+                + "{\"WarehouseId\":40,\"WarehouseCode\":\"HANX\",\"WarehouseName\":\"không phải HAN\"}]")).data;
+
+        List<ShkWarehouse> sgn = ShkImport.warehousesForAirport(all, "sgn ");
+        assertEquals(2, sgn.size());
+        assertEquals(23, sgn.get(0).getWarehouseId());
+        assertEquals(21, sgn.get(1).getWarehouseId());
+
+        List<ShkWarehouse> han = ShkImport.warehousesForAirport(all, "HAN");
+        assertEquals("HANX không phải kho của HAN", 1, han.size());
+        assertEquals(10, han.get(0).getWarehouseId());
+
+        assertTrue("sân bay không có kho thì danh sách rỗng",
+                ShkImport.warehousesForAirport(all, "PQC").isEmpty());
+        assertEquals("xe chưa có mã sân bay thì không lọc", 5, ShkImport.warehousesForAirport(all, null).size());
+    }
+
     @Test
     public void khoLayDanhSachNhanVien() {
         List<ShkWarehouse> list = ShkImport.parseWarehouses(new HttpResponse(200, WAREHOUSES)).data;
@@ -308,7 +335,10 @@ public class ShkImportTest {
         assertEquals("phiếu nhập tay: kho theo sân bay của xe", Integer.valueOf(10),
                 ShkImport.staffWarehouseId(manual, null, list, "HAN"));
         assertEquals("ưu tiên kho chọn lần trước", Integer.valueOf(23),
+                ShkImport.staffWarehouseId(manual, 23, list, "SGN"));
+        assertEquals("kho chọn lần trước thuộc sân bay khác thì bỏ qua", Integer.valueOf(10),
                 ShkImport.staffWarehouseId(manual, 23, list, "HAN"));
+        assertNull("sân bay không có kho SHK thì nhập tay", ShkImport.staffWarehouseId(manual, null, list, "PQC"));
         assertNull("chưa từng tải danh sách kho thì không đoán", ShkImport.staffWarehouseId(manual, null, null, "HAN"));
 
         TruckFuelModel linked = new TruckFuelModel();

@@ -994,6 +994,7 @@
     <string name="shk_reload">Tải lại</string>
     <string name="shk_loading">Đang tải dữ liệu Số hoá kho…</string>
     <string name="shk_no_session">Không có mẻ chưa lấy. Bạn có thể đóng lại và nhập tay.</string>
+    <string name="shk_no_warehouse">Số hoá kho chưa có kho nào của sân bay %s. Vui lòng nhập tay.</string>
     <string name="shk_no_port">Kho này chưa có họng xuất đang hoạt động.</string>
     <string name="shk_pick_session">Chọn mẻ xuất (mẻ ghi đúng xe này ở trên cùng)</string>
     <string name="shk_offline">Không có mạng: nhập tay như bình thường, phiếu sẽ gửi khi có mạng.</string>

@@ -164,6 +164,34 @@ public final class ShkImport {
         return 0;
     }
 
+    /**
+     * Sân bay của một kho: phần chữ cái đầu của mã kho ({@code SGN1} → {@code SGN},
+     * {@code HAN} → {@code HAN}).
+     */
+    static String airportOf(String warehouseCode) {
+        if (warehouseCode == null)
+            return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^[A-Z]+")
+                .matcher(warehouseCode.trim().toUpperCase(Locale.ROOT));
+        return m.find() ? m.group() : "";
+    }
+
+    /**
+     * Chỉ các kho thuộc sân bay của xe (chủ dự án chốt 2026-09-30): xe ở sân bay nào chỉ lấy
+     * được mẻ, bể, nhân viên của kho sân bay đó. Tân Sơn Nhất có hai kho, {@code SGN1} (K1) và
+     * {@code SGN} (K3), nên chọn được cả hai. Xe chưa có mã sân bay thì không lọc.
+     */
+    public static List<ShkWarehouse> warehousesForAirport(List<ShkWarehouse> warehouses, String airportCode) {
+        List<ShkWarehouse> out = new ArrayList<>();
+        if (warehouses == null)
+            return out;
+        String airport = airportCode == null ? "" : airportCode.trim().toUpperCase(Locale.ROOT);
+        for (ShkWarehouse w : warehouses)
+            if (airport.isEmpty() || airport.equals(airportOf(w.getWarehouseCode())))
+                out.add(w);
+        return out;
+    }
+
     public static ShkWarehouse findWarehouse(List<ShkWarehouse> warehouses, Integer warehouseId) {
         if (warehouses == null || warehouseId == null)
             return null;
@@ -542,17 +570,17 @@ public final class ShkImport {
 
     /**
      * Kho để lấy danh sách nhân viên bảo quản: kho của mẻ đã gắn, rồi kho chọn lần trước, rồi
-     * kho theo sân bay của xe. {@code null} khi chưa biết kho nào (chưa từng tải danh sách kho).
+     * kho đầu tiên của sân bay xe. Kho chọn lần trước chỉ dùng khi thuộc sân bay của xe.
+     * {@code null} khi chưa biết kho nào (chưa từng tải danh sách kho, hoặc sân bay không có kho).
      */
     public static Integer staffWarehouseId(TruckFuelModel model, Integer lastWarehouseId,
                                            List<ShkWarehouse> warehouses, String airportCode) {
         if (model.getShkWarehouseId() != null)
             return model.getShkWarehouseId();
-        if (lastWarehouseId != null)
+        List<ShkWarehouse> allowed = warehousesForAirport(warehouses, airportCode);
+        if (lastWarehouseId != null && (warehouses == null || findWarehouse(allowed, lastWarehouseId) != null))
             return lastWarehouseId;
-        if (warehouses == null || warehouses.isEmpty())
-            return null;
-        return warehouses.get(defaultWarehouseIndex(warehouses, airportCode)).getWarehouseId();
+        return allowed.isEmpty() ? null : allowed.get(0).getWarehouseId();
     }
 
     /** Phiếu đã gắn mẻ thì bể phải chọn trong danh sách của kho, không gõ tay. */

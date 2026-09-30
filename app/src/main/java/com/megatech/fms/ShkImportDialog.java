@@ -215,7 +215,10 @@ public class ShkImportDialog {
         });
     }
 
-    private void bindWarehouses(List<ShkWarehouse> warehouses) {
+    private void bindWarehouses(List<ShkWarehouse> all) {
+        // Chỉ kho của sân bay xe; Tân Sơn Nhất có hai kho K1, K3.
+        String airport = setting().getAirportCode();
+        List<ShkWarehouse> warehouses = ShkImport.warehousesForAirport(all, airport);
         ArrayAdapter<ShkWarehouse> adapter = new ArrayAdapter<>(context,
                 android.R.layout.simple_spinner_item, warehouses);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -245,7 +248,7 @@ public class ShkImportDialog {
             }
         });
         if (warehouses.isEmpty())
-            fail(context.getString(R.string.shk_no_session));
+            fail(context.getString(R.string.shk_no_warehouse, airport));
     }
 
     private void bindPorts() {
