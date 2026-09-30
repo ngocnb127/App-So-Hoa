@@ -204,7 +204,8 @@ public class ShkImportTest {
         assertEquals("TK-3", model.getTankNo());
         assertEquals(Integer.valueOf(99), model.getShkTankId());
         assertEquals(Integer.valueOf(1431), model.getShkDeliveryPersonId());
-        assertEquals("Chu Văn Bài (200105010)", model.getShkDeliveryPersonLabel());
+        assertEquals("nhân viên bảo quản chính là nhân viên kho xuất", "Chu Văn Bài", model.getMaintenanceStaff());
+        assertEquals("200105010", model.getShkDeliveryPersonCode());
         assertEquals(Integer.valueOf(10), model.getShkWarehouseId());
         assertEquals(Double.valueOf(81307232.0), model.getTruckMeterEnd());
         assertEquals(Double.valueOf(53385915.0), model.getShkClockEnd());
@@ -230,7 +231,7 @@ public class ShkImportTest {
         assertNull("bể của mẻ cũ phải bị xoá để chọn lại", model.getShkTankId());
         assertNull(model.getTankNo());
         assertNull("nhân viên của mẻ cũ phải bị xoá để chọn lại", model.getShkDeliveryPersonId());
-        assertNull(model.getShkDeliveryPersonLabel());
+        assertNull("nhân viên bảo quản của mẻ cũ phải bị xoá", model.getMaintenanceStaff());
         assertEquals(Integer.valueOf(23), model.getShkWarehouseId());
         assertEquals(at(30, 8, 0, 0), model.getStartTime());
         assertEquals(at(30, 8, 20, 0), model.getEndTime());
@@ -240,7 +241,8 @@ public class ShkImportTest {
         assertEquals(Integer.valueOf(161), model.getShkTankId());
         assertEquals("K3-T3", model.getTankNo());
         ShkImport.applyStaff(model, new ShkStaff(77, "Nguyễn Văn A", "300"));
-        assertEquals("Nguyễn Văn A (300)", model.getShkDeliveryPersonLabel());
+        assertEquals("chọn nhân viên kho thì điền vào ô nhân viên bảo quản", "Nguyễn Văn A", model.getMaintenanceStaff());
+        assertEquals(Integer.valueOf(77), model.getShkDeliveryPersonId());
     }
 
     @Test

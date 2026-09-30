@@ -334,7 +334,8 @@ public final class ShkImport {
     /**
      * Chép {@code Form} của prefill vào phiếu. Trường server để null thì:
      * <ul>
-     *   <li>bể, nhân viên kho: xoá, vì của mẻ cũ (nếu có) không còn đúng; người dùng chọn lại;</li>
+     *   <li>bể, nhân viên bảo quản (= nhân viên kho xuất): xoá, vì của mẻ cũ (nếu có) không
+     *       còn đúng; người dùng chọn lại;</li>
      *   <li>số lượng, số chứng nhận, đồng hồ: giữ giá trị đang có để người dùng nhập tay.</li>
      * </ul>
      * Giờ nạp lấy theo giờ mẻ, giờ kiểm tra tự điền tối thiểu để lưu được.
@@ -349,6 +350,8 @@ public final class ShkImport {
         model.setShkDeliveryPersonId(form.getShkDeliveryPersonId());
         model.setShkDeliveryPersonName(form.getShkDeliveryPersonName());
         model.setShkDeliveryPersonCode(form.getShkDeliveryPersonCode());
+        // Nhân viên bảo quản trên phiếu chính là nhân viên kho xuất (chủ dự án chốt 2026-09-30).
+        model.setMaintenanceStaff(form.getShkDeliveryPersonName());
 
         if (form.getAmount() != null)
             model.setAmount(form.getAmount());
@@ -378,6 +381,7 @@ public final class ShkImport {
         model.setShkDeliveryPersonId(staff.getCustomerId());
         model.setShkDeliveryPersonName(staff.getFullName());
         model.setShkDeliveryPersonCode(staff.getEmployeeCode());
+        model.setMaintenanceStaff(staff.getFullName());
     }
 
     /** Phiếu đã gắn mẻ thì bể phải chọn trong danh sách của kho, không gõ tay. */

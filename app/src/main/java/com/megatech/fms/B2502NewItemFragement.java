@@ -218,9 +218,6 @@ public class B2502NewItemFragement extends DialogFragment {
             case R.id.b2502_new_shk_import:
                 openShkImport();
                 break;
-            case R.id.b2502_new_shk_person:
-                chooseShkStaff();
-                break;
 
             case R.id.b2502_new_tank_no:
                 // Phiếu gắn mẻ: bể chọn trong danh sách của kho, server ghi TankNo theo bể này.
@@ -236,6 +233,11 @@ public class B2502NewItemFragement extends DialogFragment {
                 showEditDialog(id, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
                 break;
             case R.id.b2502_new_maintenance_staff:
+                // Nhân viên bảo quản chính là nhân viên kho xuất của mẻ: chọn trong danh sách của kho.
+                if (ShkImport.isLinked(model)) {
+                    chooseShkStaff();
+                    break;
+                }
                 m_Title = getString(R.string.update_maintenance_staff);
                 showEditDialog(id, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
                 break;

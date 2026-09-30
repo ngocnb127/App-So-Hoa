@@ -262,34 +262,6 @@
         <TableRow
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#efefef"
-            android:padding="5dp"
-            android:visibility="@{mItem.deliverySessionId == null ? View.GONE : View.VISIBLE}">
-
-            <TextView
-                style="?android:attr/textAppearanceMedium"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight=".25"
-                android:padding="5dp"
-                android:text="@string/shk_delivery_person" />
-
-            <TextView
-                android:id="@+id/b2502_new_shk_person"
-                style="?android:attr/textAppearanceMedium"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight=".75"
-                android:drawableStart="@drawable/ic_edit"
-                android:focusable="false"
-                android:hint="@string/shk_touch_to_choose"
-                android:padding="5dp"
-                android:text="@{mItem.shkDeliveryPersonLabel}" />
-        </TableRow>
-
-        <TableRow
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
             android:background="#ffffff"
             android:padding="5dp">
 

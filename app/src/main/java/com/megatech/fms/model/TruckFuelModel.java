@@ -280,15 +280,6 @@ public class TruckFuelModel extends BaseModel {
         this.shkDeliveryPersonCode = shkDeliveryPersonCode;
     }
 
-    /** Họ tên kèm mã nhân viên kho xuất, để hiện trên phiếu. */
-    public String getShkDeliveryPersonLabel() {
-        if (shkDeliveryPersonName == null || shkDeliveryPersonName.isEmpty())
-            return null;
-        return shkDeliveryPersonCode == null || shkDeliveryPersonCode.isEmpty()
-                ? shkDeliveryPersonName
-                : shkDeliveryPersonName + " (" + shkDeliveryPersonCode + ")";
-    }
-
     public Double getTruckMeterEnd() {
         return truckMeterEnd;
     }

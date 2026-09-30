@@ -998,8 +998,6 @@
     <string name="shk_pick_session">Chọn mẻ xuất (mẻ ghi đúng xe này ở trên cùng)</string>
     <string name="shk_offline">Không có mạng: nhập tay như bình thường, phiếu sẽ gửi khi có mạng.</string>
     <string name="shk_linked_session">Đã gắn mẻ xuất Số hoá kho #%d</string>
-    <string name="shk_delivery_person">Nhân viên kho xuất</string>
-    <string name="shk_touch_to_choose"><i>Chạm để chọn</i></string>
     <string name="shk_choose_tank">Chọn bể xuất</string>
     <string name="shk_choose_staff">Chọn nhân viên kho xuất</string>
     <string name="shk_search_staff">Tìm theo họ tên hoặc mã nhân viên</string>
