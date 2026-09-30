@@ -694,13 +694,39 @@ public class DataRepository {
         });
     }
 
+    /**
+     * Server từ chối nội dung phiếu 2502 (400/409): dừng gửi lại và lưu câu báo lỗi vào phiếu,
+     * nhưng không đè bản người dùng vừa lưu trong lúc gói còn trên đường.
+     */
+    public void markTruckFuelRejected(TruckFuel posted, String jsonWithError) {
+        db.runInTransaction(() -> {
+            TruckFuel current = db.truckFuelDao().get(0, posted.getLocalId());
+            if (current == null)
+                return;
+            boolean unchanged = java.util.Objects.equals(current.getJsonData(), posted.getJsonData())
+                    && current.isDeleted() == posted.isDeleted();
+            if (!unchanged)
+                return;
+            current.setJsonData(jsonWithError);
+            current.setLocalModified(false);
+            db.truckFuelDao().update(current);
+        });
+    }
+
+    /** Phiếu mang câu báo lỗi của server (xem {@link #markTruckFuelRejected}). */
+    private static boolean isRejectedTruckFuel(TruckFuel row) {
+        String json = row.getJsonData();
+        return json != null && json.contains("\"SyncError\"");
+    }
+
     public void mergeRemoteTruckFuel(TruckFuel remote) {
         // Kiểm tra cờ chờ gửi và ghi phải liền một khối, không để lần lưu của người dùng chen giữa.
         db.runInTransaction(() -> {
             TruckFuel local = db.truckFuelDao().get(remote.getId(), remote.getLocalId());
             if (local == null) {
                 db.truckFuelDao().insert(remote);
-            } else if (!local.isLocalModified()) {
+            } else if (!local.isLocalModified() && !isRejectedTruckFuel(local)) {
+                // Bản bị server từ chối giữ nguyên trong máy cho tới khi người dùng sửa và lưu lại.
                 remote.setLocalId(local.getLocalId());
                 db.truckFuelDao().update(remote);
             }

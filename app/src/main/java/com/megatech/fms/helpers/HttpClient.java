@@ -740,18 +740,76 @@ public class HttpClient {
     }
 
     public TruckFuelModel postTruckFuel(TruckFuelModel model) {
-
-        String url = API_BASE_URL + "api/trucks/fuel";
+        HttpResponse response = postTruckFuelResponse(model);
         try {
-            //Gson gson = new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE).create();
-            String parm = gson.toJson(model);
-            HttpResponse response = sendPOST(url, parm);
             if (response.getResponseCode() == HttpURLConnection.HTTP_OK)
                 return gson.fromJson(response.getData(), TruckFuelModel.class);
         } catch (Exception e) {
             Log.e("postTruckFuel", e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * Gửi phiếu BM2502, trả cả mã lỗi và thân lỗi: 400/409 mang {@code Message} cần hiện cho
+     * người dùng (mẻ đã có phiếu khác, bể không thuộc kho…). Mất mạng trả 502.
+     */
+    public HttpResponse postTruckFuelResponse(TruckFuelModel model) {
+        String url = API_BASE_URL + "api/trucks/fuel";
+        try {
+            HttpResponse response = sendPOST(url, gson.toJson(model), "application/json; utf-8", true);
+            if (response != null)
+                return response;
+        } catch (Exception e) {
+            Log.e("postTruckFuel", String.valueOf(e.getMessage()));
+        }
+        return new HttpResponse(HttpURLConnection.HTTP_BAD_GATEWAY, null);
+    }
+
+    // ------------------------------------------------------------------ Số hoá kho (BM2502)
+
+    private static String enc(String value) {
+        try {
+            return java.net.URLEncoder.encode(value, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return value;
+        }
+    }
+
+    private HttpResponse getOrBadGateway(String url) {
+        try {
+            HttpResponse response = sendGET(url);
+            if (response != null)
+                return response;
+        } catch (IOException e) {
+            Log.e("SHK", String.valueOf(e.getMessage()));
+        }
+        return new HttpResponse(HttpURLConnection.HTTP_BAD_GATEWAY, null);
+    }
+
+    /** Kho, họng, bể; ít thay đổi nên màn hình cache cho cả phiên. */
+    public HttpResponse getShkWarehouses() {
+        return getOrBadGateway(API_BASE_URL + "api/shk/warehouses?activeOnly=true");
+    }
+
+    public HttpResponse getShkStaff(int warehouseId, String q) {
+        return getOrBadGateway(API_BASE_URL + "api/shk/warehouses/" + warehouseId + "/staff?q="
+                + enc(q == null ? "" : q));
+    }
+
+    /** @param truckFuelId Id phiếu đang sửa, để mẻ của chính phiếu vẫn hiện; 0 khi tạo mới */
+    public HttpResponse getShkDeliverySessions(int warehouseId, int dischargePortId,
+                                               Date from, Date to, int truckFuelId) {
+        SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        return getOrBadGateway(API_BASE_URL + "api/shk/delivery-sessions?warehouseId=" + warehouseId
+                + "&dischargePortId=" + dischargePortId
+                + "&from=" + day.format(from) + "&to=" + day.format(to)
+                + "&onlyAvailable=true&truckFuelId=" + truckFuelId);
+    }
+
+    public HttpResponse getBm2502Prefill(int truckId, int deliverySessionId, int truckFuelId) {
+        return getOrBadGateway(API_BASE_URL + "api/bm2502/prefill?truckId=" + truckId
+                + "&deliverySessionId=" + deliverySessionId + "&truckFuelId=" + truckFuelId);
     }
 
 

@@ -35,6 +35,7 @@ import com.megatech.fms.databinding.B2502NewBinding;
 import com.megatech.fms.helpers.B2502TimeRules;
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.helpers.Logger;
+import com.megatech.fms.helpers.ShkImport;
 import com.megatech.fms.model.TruckFuelModel;
 import com.megatech.fms.model.UserModel;
 
@@ -164,6 +165,9 @@ public class B2502NewItemFragement extends DialogFragment {
                     break;
                 }
         }
+        view.findViewById(R.id.b2502_new_shk_import).setVisibility(
+                ShkImportDialog.isOnline(requireContext()) ? View.VISIBLE : View.GONE);
+
         spn.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> adapterView, View view, int i, long l) {
@@ -211,7 +215,19 @@ public class B2502NewItemFragement extends DialogFragment {
 
                 break;
 
+            case R.id.b2502_new_shk_import:
+                openShkImport();
+                break;
+            case R.id.b2502_new_shk_person:
+                chooseShkStaff();
+                break;
+
             case R.id.b2502_new_tank_no:
+                // Phiếu gắn mẻ: bể chọn trong danh sách của kho, server ghi TankNo theo bể này.
+                if (ShkImport.isLinked(model)) {
+                    chooseShkTank(false);
+                    break;
+                }
                 m_Title = getString(R.string.update_tank_no);
                 showEditDialog(id, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
                 break;
@@ -247,6 +263,46 @@ public class B2502NewItemFragement extends DialogFragment {
                 showTimeDialog(id);
                 break;
         }
+    }
+
+    /**
+     * Chọn kho → họng → mẻ, chép dữ liệu mẻ vào phiếu. Giờ nạp theo giờ mẻ, giờ kiểm tra tự
+     * điền tối thiểu (B2502TimeRules), nên thường bấm Lưu được ngay. Kho chưa ghi bể hay
+     * nhân viên (SGN, kho địa phương) thì hỏi tiếp luôn.
+     */
+    private void openShkImport() {
+        new ShkImportDialog(requireContext(), model, prefill -> {
+            ShkImport.applyPrefill(model, prefill.getForm(), new Date());
+            Logger.appendLog("B2502", "SHK import session=" + model.getDeliverySessionId()
+                    + ", amount=" + model.getAmount() + ", tank=" + model.getShkTankId()
+                    + ", person=" + model.getShkDeliveryPersonId());
+            updateBinding();
+            if (model.getShkTankId() == null)
+                chooseShkTank(true);
+            else if (model.getShkDeliveryPersonId() == null)
+                chooseShkStaff();
+        }).show();
+    }
+
+    /** @param thenStaff sau khi chọn bể thì hỏi luôn nhân viên nếu còn trống */
+    private void chooseShkTank(boolean thenStaff) {
+        ShkImportDialog.chooseTank(requireContext(), model.getShkWarehouseId(), tank -> {
+            if (!isAdded()) return;
+            ShkImport.applyTank(model, tank);
+            updateBinding();
+            if (thenStaff && model.getShkDeliveryPersonId() == null)
+                chooseShkStaff();
+        });
+    }
+
+    private void chooseShkStaff() {
+        if (!ShkImport.isLinked(model))
+            return;
+        ShkImportDialog.chooseStaff(requireContext(), model, staff -> {
+            if (!isAdded()) return;
+            ShkImport.applyStaff(model, staff);
+            updateBinding();
+        });
     }
 
     private void save() {

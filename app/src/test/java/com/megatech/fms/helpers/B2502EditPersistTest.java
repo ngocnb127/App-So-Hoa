@@ -137,6 +137,53 @@ public class B2502EditPersistTest {
         assertEquals("QC-OLD", row.getQcNo());
     }
 
+    /**
+     * Server từ chối nội dung (409: mẻ xuất đã có phiếu BM2502 khác). Gửi lại y nguyên vẫn bị
+     * từ chối, nên phiếu dừng gửi, giữ trong máy kèm Message của server; người dùng sửa và
+     * lưu lại thì gửi tiếp. Đặc tả BM2502_SHK_MEXUAT_ANDROID.md mục 5.
+     */
+    @Test
+    public void meDaCoPhieuKhacThiDungGuiVaHienMessage() throws Exception {
+        server.reject = new HttpResponse(409,
+                "{\"Success\":false,\"Message\":\"Mẻ 30698 đã có phiếu BM2502 #812\",\"TruckFuelId\":812}");
+        TruckFuelModel form = newForm("QC-OLD");
+        form.setDeliverySessionId(30698);
+        DataHelper.postTruckFuel(form);
+        awaitSyncIdle();
+
+        TruckFuel row = onlyRow();
+        assertFalse("bị từ chối thì không tự gửi lại mãi", row.isLocalModified());
+        TruckFuelModel shown = repo.getTruckFuels(new java.util.Date()).get(0);
+        assertEquals("phải hiện đúng Message của server", "Mẻ 30698 đã có phiếu BM2502 #812", shown.getSyncError());
+        assertEquals("phiếu vẫn giữ mẻ đã chọn để người dùng thấy", Integer.valueOf(30698), shown.getDeliverySessionId());
+
+        int postsBefore = server.posts;
+        DataHelper.Synchronize();
+        awaitSyncIdle();
+        assertEquals("lượt đồng bộ sau không gửi lại phiếu bị từ chối", postsBefore, server.posts);
+
+        // Người dùng chọn mẻ khác rồi lưu: xoá lỗi và gửi lại.
+        server.reject = null;
+        shown.setDeliverySessionId(30623);
+        DataHelper.postTruckFuel(shown);
+        awaitSyncIdle();
+        TruckFuelModel after = repo.getTruckFuels(new java.util.Date()).get(0);
+        assertEquals("lưu lại thì hết báo lỗi", null, after.getSyncError());
+        assertFalse(onlyRow().isLocalModified());
+        assertEquals(1, server.stored.size());
+        assertEquals(Integer.valueOf(30623), server.stored.get(0).getDeliverySessionId());
+    }
+
+    @Test
+    public void loiHaTangThiGiuChoGuiLai() throws Exception {
+        server.reject = new HttpResponse(503, null);
+        DataHelper.postTruckFuel(newForm("QC-OLD"));
+        awaitSyncIdle();
+
+        assertTrue("5xx phải giữ cờ chờ gửi để gửi lại cùng UniqueId", onlyRow().isLocalModified());
+        assertEquals(null, repo.getTruckFuels(new java.util.Date()).get(0).getSyncError());
+    }
+
     /** Hộp thoại sửa phải làm trên bản sao: bấm Quay lại thì danh sách không đổi. */
     @Test
     public void hopThoaiSuaKhongDungVaoDongCuaDanhSach() {
@@ -171,6 +218,8 @@ public class B2502EditPersistTest {
         volatile Consumer<TruckFuelModel> duringFirstPost;
         volatile String lastQc;
         volatile int posts;
+        /** Khác null: server từ chối mọi POST với mã và thân lỗi này. */
+        volatile HttpResponse reject;
 
         FakeServer() {
             super("test-token");
@@ -186,12 +235,14 @@ public class B2502EditPersistTest {
         }
 
         @Override
-        public synchronized TruckFuelModel postTruckFuel(TruckFuelModel model) {
+        public synchronized HttpResponse postTruckFuelResponse(TruckFuelModel model) {
             posts++;
             Consumer<TruckFuelModel> hook = duringFirstPost;
             duringFirstPost = null;
             if (hook != null)
                 hook.accept(model);          // người dùng thao tác trong lúc gói còn trên đường
+            if (reject != null)
+                return reject;
 
             TruckFuelModel saved = copy(model);
             if (saved.getId() == 0)
@@ -199,7 +250,7 @@ public class B2502EditPersistTest {
             stored.removeIf(m -> m.getId().equals(saved.getId()));
             stored.add(saved);
             lastQc = saved.getQcNo();
-            return copy(saved);
+            return new HttpResponse(200, copy(saved).toJson());
         }
 
         @Override

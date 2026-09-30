@@ -104,6 +104,6 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight=".2"
-        android:text='@{mItem.maintenanceStaff}'></TextView>
+        android:text='@{mItem.syncError != null ? "⚠ " + mItem.syncError : mItem.maintenanceStaff}'></TextView>
 </LinearLayout>
 </layout>

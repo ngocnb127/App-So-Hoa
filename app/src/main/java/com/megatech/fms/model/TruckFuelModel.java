@@ -36,6 +36,23 @@ public class TruckFuelModel extends BaseModel {
     private Boolean waterCheck = null;
 
     private double flowRate = 0;
+
+    // Mẻ xuất Số hoá kho (BM2502_SHK_MEXUAT_ANDROID.md mục 5). null = phiếu nhập tay, Gson
+    // không gửi trường null nên server giữ nguyên giá trị cũ.
+    private Integer deliverySessionId;
+    private Integer shkTankId;
+    private Integer shkDeliveryPersonId;
+    private String shkDeliveryPersonName;
+    private String shkDeliveryPersonCode;
+    private Double truckMeterEnd;
+    private Double shkClockEnd;
+    /** Chỉ đọc: server trả về, app dùng để biết bể/nhân viên của kho nào. */
+    private Integer shkWarehouseId;
+    private Integer shkDischargePortId;
+
+    /** Lý do server từ chối phiếu (400/409); còn giá trị thì phiếu không tự gửi lại. */
+    private String syncError;
+
     public TruckFuelModel() {
         TruckModel setting = FMSApplication.getApplication().getSetting();
         this.truckId = setting.getTruckId();
@@ -221,6 +238,95 @@ public class TruckFuelModel extends BaseModel {
 
     public void setFullVolumn(Boolean FullVolumn) {
         this.FullVolumn = FullVolumn;
+    }
+
+    public Integer getDeliverySessionId() {
+        return deliverySessionId;
+    }
+
+    public void setDeliverySessionId(Integer deliverySessionId) {
+        this.deliverySessionId = deliverySessionId;
+    }
+
+    public Integer getShkTankId() {
+        return shkTankId;
+    }
+
+    public void setShkTankId(Integer shkTankId) {
+        this.shkTankId = shkTankId;
+    }
+
+    public Integer getShkDeliveryPersonId() {
+        return shkDeliveryPersonId;
+    }
+
+    public void setShkDeliveryPersonId(Integer shkDeliveryPersonId) {
+        this.shkDeliveryPersonId = shkDeliveryPersonId;
+    }
+
+    public String getShkDeliveryPersonName() {
+        return shkDeliveryPersonName;
+    }
+
+    public void setShkDeliveryPersonName(String shkDeliveryPersonName) {
+        this.shkDeliveryPersonName = shkDeliveryPersonName;
+    }
+
+    public String getShkDeliveryPersonCode() {
+        return shkDeliveryPersonCode;
+    }
+
+    public void setShkDeliveryPersonCode(String shkDeliveryPersonCode) {
+        this.shkDeliveryPersonCode = shkDeliveryPersonCode;
+    }
+
+    /** Họ tên kèm mã nhân viên kho xuất, để hiện trên phiếu. */
+    public String getShkDeliveryPersonLabel() {
+        if (shkDeliveryPersonName == null || shkDeliveryPersonName.isEmpty())
+            return null;
+        return shkDeliveryPersonCode == null || shkDeliveryPersonCode.isEmpty()
+                ? shkDeliveryPersonName
+                : shkDeliveryPersonName + " (" + shkDeliveryPersonCode + ")";
+    }
+
+    public Double getTruckMeterEnd() {
+        return truckMeterEnd;
+    }
+
+    public void setTruckMeterEnd(Double truckMeterEnd) {
+        this.truckMeterEnd = truckMeterEnd;
+    }
+
+    public Double getShkClockEnd() {
+        return shkClockEnd;
+    }
+
+    public void setShkClockEnd(Double shkClockEnd) {
+        this.shkClockEnd = shkClockEnd;
+    }
+
+    public Integer getShkWarehouseId() {
+        return shkWarehouseId;
+    }
+
+    public void setShkWarehouseId(Integer shkWarehouseId) {
+        this.shkWarehouseId = shkWarehouseId;
+    }
+
+    public Integer getShkDischargePortId() {
+        return shkDischargePortId;
+    }
+
+    public void setShkDischargePortId(Integer shkDischargePortId) {
+        this.shkDischargePortId = shkDischargePortId;
+    }
+
+    public String getSyncError() {
+        return syncError;
+    }
+
+    public void setSyncError(String syncError) {
+        this.syncError = syncError;
     }
 
     /** Bản sao độc lập, giữ nguyên từng trường (kể cả null), để sửa mà không đụng bản gốc. */

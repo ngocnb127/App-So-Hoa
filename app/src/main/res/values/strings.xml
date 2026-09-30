@@ -984,4 +984,30 @@
     <string name="bm2509_density">[9] KLR quan sát</string>
     <string name="bm2509_density15">[10] KLR ở 15°C</string>
     <string name="bm2509_density_diff">[11] Chênh lệch KLR</string>
+    <!-- BM2502: nhập từ Số hoá kho -->
+    <string name="shk_import">Nhập từ Số hoá kho</string>
+    <string name="shk_import_title">Nhập từ Số hoá kho</string>
+    <string name="shk_warehouse">Kho</string>
+    <string name="shk_discharge_port">Họng xuất</string>
+    <string name="shk_from">Từ ngày</string>
+    <string name="shk_to">Đến ngày</string>
+    <string name="shk_reload">Tải lại</string>
+    <string name="shk_loading">Đang tải dữ liệu Số hoá kho…</string>
+    <string name="shk_no_session">Không có mẻ chưa lấy. Bạn có thể đóng lại và nhập tay.</string>
+    <string name="shk_no_port">Kho này chưa có họng xuất đang hoạt động.</string>
+    <string name="shk_pick_session">Chọn mẻ xuất (mẻ ghi đúng xe này ở trên cùng)</string>
+    <string name="shk_offline">Không có mạng: nhập tay như bình thường, phiếu sẽ gửi khi có mạng.</string>
+    <string name="shk_linked_session">Đã gắn mẻ xuất Số hoá kho #%d</string>
+    <string name="shk_delivery_person">Nhân viên kho xuất</string>
+    <string name="shk_touch_to_choose"><i>Chạm để chọn</i></string>
+    <string name="shk_choose_tank">Chọn bể xuất</string>
+    <string name="shk_choose_staff">Chọn nhân viên kho xuất</string>
+    <string name="shk_search_staff">Tìm theo họ tên hoặc mã nhân viên</string>
+    <string name="shk_no_tank">Kho chưa có bể đang hoạt động</string>
+    <string name="shk_warnings_title">Cảnh báo từ Số hoá kho</string>
+    <string name="shk_confirm_checked">Tôi đã kiểm tra</string>
+    <string name="shk_choose_other">Chọn mẻ khác</string>
+    <string name="shk_session_used_title">Mẻ đã có phiếu khác</string>
+    <string name="shk_unavailable_title">Không lấy được dữ liệu kho</string>
+    <string name="shk_over_capacity">⚠ Số GL lớn hơn dung tích xe, kiểm tra đơn vị của mẻ</string>
 </resources>

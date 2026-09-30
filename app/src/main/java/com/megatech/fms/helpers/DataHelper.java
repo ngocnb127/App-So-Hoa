@@ -1898,7 +1898,26 @@ public class DataHelper {
                         TruckFuelModel itemData = item.toTruckFuelModel();
                         Logger.appendLog("B2502", "Sync localId=" + itemData.getLocalId()
                                 + ", requestId=" + itemData.getId());
-                        TruckFuelModel newData = requireHttpClient().postTruckFuel(itemData);
+                        HttpResponse r = requireHttpClient().postTruckFuelResponse(itemData);
+                        int code = r.getResponseCode();
+                        if (code == 400 || code == 409) {
+                            // Mẻ đã có phiếu khác / bể không thuộc kho…: gửi lại y nguyên vẫn bị
+                            // từ chối, nên dừng và hiện Message cho người dùng sửa rồi lưu lại.
+                            itemData.setSyncError(ShkImport.postErrorMessage(r));
+                            requireRepository().markTruckFuelRejected(item, itemData.toJson());
+                            Logger.appendLog("B2502", "Rejected localId=" + item.getLocalId()
+                                    + ", code=" + code + ", message=" + itemData.getSyncError());
+                            continue;
+                        }
+                        TruckFuelModel newData = null;
+                        if (code == 200) {
+                            try {
+                                newData = ShkImport.GSON.fromJson(r.getData(), TruckFuelModel.class);
+                            } catch (Exception ex) {
+                                Logger.appendLog("B2502", "Response parse failed: " + ex.getMessage());
+                            }
+                        }
+                        // mất mạng / 401 / 5xx: giữ cờ chờ gửi, lượt sau gửi lại cùng UniqueId
                         if (newData != null) {
                             // Giữ payload local đầy đủ; response POST của API có thể chỉ trả một phần field.
                             // Không ghi lại `item`: đó là bản chụp trước khi gửi, người dùng có thể
@@ -4358,12 +4377,36 @@ public class DataHelper {
     }
 
     public static void postTruckFuel(TruckFuelModel model) {
+        model.setSyncError(null); // lưu lại sau khi sửa -> gửi lại
         TruckFuel localModel = TruckFuel.fromTruckFuelModel(model);
         localModel.setLocalModified(true);
         requireRepository().insertTruckFuel(localModel);
         // call synchronize to update remote database
         Synchronize();
 
+    }
+
+    // ------------------------------------------------------------------ Số hoá kho (BM2502)
+    // Gọi ngoài luồng giao diện. Lần gọi đầu có lúc mất 9–15 giây (server đọc SHK qua linked
+    // server); HttpClient để read timeout 30 giây.
+
+    public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkWarehouse>> getShkWarehouses() {
+        return ShkImport.parseWarehouses(requireHttpClient().getShkWarehouses());
+    }
+
+    public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkStaff>> getShkStaff(int warehouseId) {
+        return ShkImport.parseStaff(requireHttpClient().getShkStaff(warehouseId, ""));
+    }
+
+    public static ShkImport.Result<List<com.megatech.fms.model.shk.ShkDeliverySession>> getShkDeliverySessions(
+            int warehouseId, int dischargePortId, Date from, Date to, int truckFuelId) {
+        return ShkImport.parseSessions(requireHttpClient().getShkDeliverySessions(
+                warehouseId, dischargePortId, from, to, truckFuelId));
+    }
+
+    public static ShkImport.Result<com.megatech.fms.model.shk.ShkPrefill> getBm2502Prefill(
+            int truckId, int deliverySessionId, int truckFuelId) {
+        return ShkImport.parsePrefill(requireHttpClient().getBm2502Prefill(truckId, deliverySessionId, truckFuelId));
     }
 
     public static void deleteTruckFuels(int[] ids) {

@@ -1,0 +1,82 @@
+package com.megatech.fms.model.shk;
+
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+/**
+ * Kết quả {@code GET api/bm2502/prefill}.
+ *
+ * <p>{@code Form} đọc vào lớp riêng chứ không vào {@code TruckFuelModel}: constructor của
+ * {@code TruckFuelModel} tự điền xe, giờ… từ app, và mọi trường server để null phải giữ được
+ * là null để biết cái gì kho không có.
+ */
+public class ShkPrefill {
+
+    public static class Form {
+        private Integer deliverySessionId;
+        private Double amount;
+        @com.google.gson.annotations.SerializedName(value = "QCNo", alternate = {"QcNo"})
+        private String qcNo;
+        private String tankNo;
+        private Integer shkWarehouseId;
+        private Integer shkDischargePortId;
+        private Integer shkTankId;
+        private Integer shkDeliveryPersonId;
+        private String shkDeliveryPersonName;
+        private String shkDeliveryPersonCode;
+        private Date startTime;
+        private Date endTime;
+        private Double accumulateRefuelAmount;
+        private Double truckMeterEnd;
+        private Double shkClockEnd;
+
+        public Integer getDeliverySessionId() { return deliverySessionId; }
+        public Double getAmount() { return amount; }
+        public String getQcNo() { return qcNo; }
+        public String getTankNo() { return tankNo; }
+        public Integer getShkWarehouseId() { return shkWarehouseId; }
+        public Integer getShkDischargePortId() { return shkDischargePortId; }
+        public Integer getShkTankId() { return shkTankId; }
+        public Integer getShkDeliveryPersonId() { return shkDeliveryPersonId; }
+        public String getShkDeliveryPersonName() { return shkDeliveryPersonName; }
+        public String getShkDeliveryPersonCode() { return shkDeliveryPersonCode; }
+        public Date getStartTime() { return startTime; }
+        public Date getEndTime() { return endTime; }
+        public Double getAccumulateRefuelAmount() { return accumulateRefuelAmount; }
+        public Double getTruckMeterEnd() { return truckMeterEnd; }
+        public Double getShkClockEnd() { return shkClockEnd; }
+    }
+
+    public static class Warning {
+        private String code;
+        private String message;
+
+        public Warning() {
+        }
+
+        public Warning(String code, String message) {
+            this.code = code;
+            this.message = message;
+        }
+
+        public String getCode() { return code; }
+        public String getMessage() { return message; }
+    }
+
+    private int truckId;
+    private String truckCode;
+    private Date time;
+    private Form form;
+    private ShkDeliverySession session;
+    private List<Warning> warnings;
+
+    public int getTruckId() { return truckId; }
+    public String getTruckCode() { return truckCode; }
+    public Form getForm() { return form; }
+    public ShkDeliverySession getSession() { return session; }
+
+    public List<Warning> getWarnings() {
+        return warnings != null ? warnings : new ArrayList<>();
+    }
+}

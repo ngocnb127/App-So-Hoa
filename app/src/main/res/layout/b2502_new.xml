@@ -33,7 +33,6 @@
                 android:onClick="onClick"
                 android:text="@string/back" />
 
-
             <Button
                 android:id="@+id/b2502_new_save"
                 android:layout_width="wrap_content"
@@ -42,7 +41,36 @@
                 android:layout_marginStart="16dp"
                 android:onClick="onClick"
                 android:text="@string/save" />
+
+            <!-- Toolbar xếp các nút gravity=end từ phải sang trái: đặt sau Lưu để nằm giữa Trở lại và Lưu. -->
+            <Button
+                android:id="@+id/b2502_new_shk_import"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginStart="16dp"
+                android:text="@string/shk_import" />
         </androidx.appcompat.widget.Toolbar>
+
+        <TextView
+            style="?android:attr/textAppearanceMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#ffdddd"
+            android:padding="8dp"
+            android:text='@{"⚠ " + mItem.syncError}'
+            android:textColor="#b00020"
+            android:visibility="@{mItem.syncError == null ? View.GONE : View.VISIBLE}" />
+
+        <TextView
+            style="?android:attr/textAppearanceMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#e3f2fd"
+            android:padding="8dp"
+            android:text='@{@string/shk_linked_session(mItem.deliverySessionId)}'
+            android:visibility="@{mItem.deliverySessionId == null ? View.GONE : View.VISIBLE}" />
+
         <TableRow
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -229,6 +257,34 @@
                 android:onClick="onClick"
                 android:padding="5dp"
                 android:text="@{mItem.maintenanceStaff}" />
+        </TableRow>
+
+        <TableRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#efefef"
+            android:padding="5dp"
+            android:visibility="@{mItem.deliverySessionId == null ? View.GONE : View.VISIBLE}">
+
+            <TextView
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:padding="5dp"
+                android:text="@string/shk_delivery_person" />
+
+            <TextView
+                android:id="@+id/b2502_new_shk_person"
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".75"
+                android:drawableStart="@drawable/ic_edit"
+                android:focusable="false"
+                android:hint="@string/shk_touch_to_choose"
+                android:padding="5dp"
+                android:text="@{mItem.shkDeliveryPersonLabel}" />
         </TableRow>
 
         <TableRow

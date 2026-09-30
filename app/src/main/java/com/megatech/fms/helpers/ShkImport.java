@@ -1,0 +1,387 @@
+package com.megatech.fms.helpers;
+
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.reflect.TypeToken;
+import com.megatech.fms.model.TruckFuelModel;
+import com.megatech.fms.model.shk.ShkDeliverySession;
+import com.megatech.fms.model.shk.ShkPrefill;
+import com.megatech.fms.model.shk.ShkStaff;
+import com.megatech.fms.model.shk.ShkWarehouse;
+
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Phần quyết định của "Nhập từ Số hoá kho" trên phiếu BM2502, tách khỏi màn hình để test.
+ *
+ * <p>Đặc tả: {@code BM2502_SHK_MEXUAT_ANDROID.md} (server commit f55300d). Chủ dự án chốt
+ * ngày 2026-09-30: giờ nạp kế thừa giờ bắt đầu / kết thúc nhập của mẻ, giờ kiểm tra tự điền
+ * tối thiểu để lưu được ngay ({@link B2502TimeRules#fillFromBatch}).
+ */
+public final class ShkImport {
+
+    private ShkImport() {
+    }
+
+    /** Server trả giờ có khi kèm phần lẻ giây; SimpleDateFormat bỏ qua phần thừa phía sau. */
+    static final Gson GSON = new GsonBuilder()
+            .setDateFormat("yyyy-MM-dd'T'HH:mm:ss")
+            .setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE).create();
+
+    private static final Locale VI = new Locale("vi", "VN");
+
+    // ------------------------------------------------------------------ kết quả gọi API
+
+    /** Kết quả một lần gọi API Số hoá kho: dữ liệu khi 200, còn lại là mã lỗi và câu báo. */
+    public static final class Result<T> {
+        public final int code;
+        public final T data;
+        public final String error;
+
+        Result(int code, T data, String error) {
+            this.code = code;
+            this.data = data;
+            this.error = error;
+        }
+
+        public boolean ok() {
+            return data != null;
+        }
+    }
+
+    static <T> Result<T> parse(HttpResponse r, java.lang.reflect.Type type) {
+        if (r == null)
+            return new Result<>(0, null, "Không kết nối được máy chủ");
+        int code = r.getResponseCode();
+        if (code == 200) {
+            try {
+                T data = GSON.fromJson(r.getData(), type);
+                if (data != null)
+                    return new Result<>(code, data, null);
+            } catch (Exception ex) {
+                Logger.appendLog("SHK", "Parse failed: " + ex.getMessage());
+            }
+            return new Result<>(code, null, "Dữ liệu Số hoá kho không đọc được");
+        }
+        return new Result<>(code, null, errorMessage(code));
+    }
+
+    /** Câu báo cho người dùng theo mã HTTP của {@code api/shk/*} và {@code api/bm2502/prefill}. */
+    public static String errorMessage(int code) {
+        switch (code) {
+            case 401:
+                return "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại";
+            case 404:
+                return "Máy chủ chưa hỗ trợ lấy dữ liệu Số hoá kho";
+            case 503:
+                return "Số hoá kho đang mất kết nối, vui lòng nhập tay";
+            case 502:
+            case 504:
+                return "Không kết nối được máy chủ, vui lòng nhập tay";
+            default:
+                return "Lỗi máy chủ (" + code + "), vui lòng nhập tay";
+        }
+    }
+
+    public static Result<List<ShkWarehouse>> parseWarehouses(HttpResponse r) {
+        return parse(r, new TypeToken<List<ShkWarehouse>>() { }.getType());
+    }
+
+    public static Result<List<ShkStaff>> parseStaff(HttpResponse r) {
+        return parse(r, new TypeToken<List<ShkStaff>>() { }.getType());
+    }
+
+    public static Result<List<ShkDeliverySession>> parseSessions(HttpResponse r) {
+        return parse(r, new TypeToken<List<ShkDeliverySession>>() { }.getType());
+    }
+
+    public static Result<ShkPrefill> parsePrefill(HttpResponse r) {
+        return parse(r, ShkPrefill.class);
+    }
+
+    /** {@code Message} trong thân lỗi 400/409 của {@code POST api/trucks/fuel}. */
+    public static String postErrorMessage(HttpResponse r) {
+        String message = null;
+        try {
+            message = new JSONObject(r.getData()).optString("Message", null);
+        } catch (Exception ignored) {
+        }
+        if (message != null && !message.trim().isEmpty())
+            return message;
+        return r.getResponseCode() == 409
+                ? "Mẻ xuất này đã có phiếu BM2502 khác, vui lòng chọn mẻ khác"
+                : "Máy chủ từ chối phiếu (lỗi " + r.getResponseCode() + ")";
+    }
+
+    // ------------------------------------------------------------------ kho
+
+    /**
+     * Kho mặc định theo sân bay của xe. Mã kho là mã sân bay, có khi kèm số kho
+     * ({@code SGN1} = Tân Sơn Nhất K1).
+     *
+     * @return vị trí trong danh sách, 0 nếu không khớp kho nào
+     */
+    public static int defaultWarehouseIndex(List<ShkWarehouse> warehouses, String airportCode) {
+        if (warehouses == null || airportCode == null || airportCode.trim().isEmpty())
+            return 0;
+        String airport = airportCode.trim().toUpperCase(Locale.ROOT);
+        for (int i = 0; i < warehouses.size(); i++) {
+            String code = warehouses.get(i).getWarehouseCode();
+            if (code != null && code.trim().toUpperCase(Locale.ROOT).startsWith(airport))
+                return i;
+        }
+        return 0;
+    }
+
+    public static ShkWarehouse findWarehouse(List<ShkWarehouse> warehouses, Integer warehouseId) {
+        if (warehouses == null || warehouseId == null)
+            return null;
+        for (ShkWarehouse w : warehouses)
+            if (w.getWarehouseId() == warehouseId)
+                return w;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ mẻ xuất
+
+    /** Mặc định lọc từ hôm qua tới hôm nay, để thấy cả mẻ nhận ban đêm. */
+    public static Date defaultFrom(Date now) {
+        Calendar c = Calendar.getInstance();
+        c.setTime(now);
+        c.add(Calendar.DAY_OF_MONTH, -1);
+        return c.getTime();
+    }
+
+    /** Mã xe so khớp bỏ khoảng trắng, gạch, chấm và không phân biệt hoa thường. */
+    public static String normalizeTruckCode(String code) {
+        if (code == null)
+            return "";
+        return code.replaceAll("[\\s\\-_.]", "").toUpperCase(Locale.ROOT);
+    }
+
+    /** Mẻ mà phiếu xuất SHK ghi đúng xe đang lập phiếu. */
+    public static boolean isForTruck(ShkDeliverySession s, String truckCode) {
+        String note = normalizeTruckCode(s.getNoteTruckCode());
+        return !note.isEmpty() && note.equals(normalizeTruckCode(truckCode));
+    }
+
+    /** Mẻ của chính xe lên đầu, còn lại mẻ mới nhất trước. */
+    public static List<ShkDeliverySession> sortSessions(List<ShkDeliverySession> sessions, String truckCode) {
+        List<ShkDeliverySession> out = new ArrayList<>(sessions != null ? sessions : Collections.emptyList());
+        Collections.sort(out, (a, b) -> {
+            boolean ma = isForTruck(a, truckCode), mb = isForTruck(b, truckCode);
+            if (ma != mb)
+                return ma ? -1 : 1;
+            return Long.compare(sortTime(b), sortTime(a));
+        });
+        return out;
+    }
+
+    private static long sortTime(ShkDeliverySession s) {
+        Date d = s.getStartTime() != null ? s.getStartTime() : s.getTime();
+        return d != null ? d.getTime() : 0;
+    }
+
+    /**
+     * Số GL vượt dung tích xe: gần như chắc chắn mẻ ghi sai đơn vị (mục 9 của đặc tả: ngày
+     * 29/09 có mẻ ghi DECALIT nhưng đồng hồ đếm lít, GL dư 10 lần).
+     */
+    public static boolean exceedsCapacity(ShkDeliverySession s, double capacityGallon) {
+        return capacityGallon > 0 && s.getGallon() != null && s.getGallon() > capacityGallon;
+    }
+
+    /**
+     * Một dòng trong danh sách mẻ, ví dụ
+     * {@code 29/09 20:26–20:38 · 4.692 USG = 4.692 GL · CN 832 · TK-3}. Luôn hiện
+     * "sản lượng + đơn vị = GL" để người dùng soát mẻ ghi sai đơn vị.
+     */
+    public static String describe(ShkDeliverySession s) {
+        StringBuilder sb = new StringBuilder();
+        SimpleDateFormat day = new SimpleDateFormat("dd/MM ", VI);
+        SimpleDateFormat hm = new SimpleDateFormat("HH:mm", VI);
+        Date start = s.getStartTime() != null ? s.getStartTime() : s.getTime();
+        if (start != null)
+            sb.append(day.format(start)).append(hm.format(start));
+        if (s.getEndTime() != null)
+            sb.append('–').append(hm.format(s.getEndTime()));
+        sb.append(" · ");
+        if (s.getGrossQuality() != null)
+            sb.append(number(s.getGrossQuality())).append(' ')
+                    .append(s.getUnit() != null ? s.getUnit() : "").append(" = ");
+        sb.append(s.getGallon() != null ? number(s.getGallon()) : "?").append(" GL");
+        if (s.getCertificateNo() != null && !s.getCertificateNo().trim().isEmpty())
+            sb.append(" · CN ").append(s.getCertificateNo().trim());
+        if (s.getTankName() != null && !s.getTankName().trim().isEmpty())
+            sb.append(" · ").append(s.getTankName().trim());
+        return sb.toString();
+    }
+
+    public static String number(double value) {
+        return String.format(VI, "%,.0f", value);
+    }
+
+    // ------------------------------------------------------------------ cảnh báo
+
+    public enum WarningLevel {
+        /** Mẻ đã có phiếu khác: server chặn (409), phải chọn mẻ khác. */
+        BLOCKING,
+        /** Không lấy được dữ liệu kho: chuyển sang nhập tay. */
+        UNAVAILABLE,
+        /** Tô đỏ, người dùng phải bấm "Tôi đã kiểm tra". */
+        MUST_CONFIRM,
+        /** Nhắc soát lại, không cần xác nhận. */
+        INFO
+    }
+
+    /** Mức độ theo {@code Code}; câu hiện cho người dùng luôn là {@code Message} của server. */
+    public static WarningLevel levelOf(String code) {
+        if (code == null)
+            return WarningLevel.INFO;
+        switch (code) {
+            case "SESSION_USED":
+                return WarningLevel.BLOCKING;
+            case "SESSION_NOT_FOUND":
+            case "SHK_UNAVAILABLE":
+                return WarningLevel.UNAVAILABLE;
+            case "SESSION_OTHER_TRUCK":
+            case "SESSION_NOTE_MISMATCH":
+            case "SESSION_EXCEEDS_CAPACITY":
+                return WarningLevel.MUST_CONFIRM;
+            default:
+                return WarningLevel.INFO;
+        }
+    }
+
+    /** Mức nặng nhất trong danh sách cảnh báo; {@code null} nếu không có cảnh báo nào. */
+    public static WarningLevel worstLevel(List<ShkPrefill.Warning> warnings) {
+        WarningLevel worst = null;
+        if (warnings != null)
+            for (ShkPrefill.Warning w : warnings) {
+                WarningLevel l = levelOf(w.getCode());
+                if (worst == null || l.ordinal() < worst.ordinal())
+                    worst = l;
+            }
+        return worst;
+    }
+
+    /** Mọi {@code Message} của server, mỗi cảnh báo một dòng. */
+    public static String warningText(List<ShkPrefill.Warning> warnings) {
+        StringBuilder sb = new StringBuilder();
+        if (warnings != null)
+            for (ShkPrefill.Warning w : warnings) {
+                String m = w.getMessage() != null ? w.getMessage() : w.getCode();
+                if (m == null)
+                    continue;
+                if (sb.length() > 0)
+                    sb.append("\n\n");
+                sb.append("• ").append(m);
+            }
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ nhân viên
+
+    /**
+     * Danh sách để chọn nhân viên kho: lọc theo họ tên / mã, và người được gợi ý nhưng
+     * không có trong danh sách (khoảng 2%) vẫn hiện ở đầu với tên/mã từ phiếu.
+     */
+    public static List<ShkStaff> staffChoices(List<ShkStaff> staff, String query,
+                                              Integer suggestedId, String suggestedName, String suggestedCode) {
+        List<ShkStaff> out = new ArrayList<>();
+        boolean suggestedListed = false;
+        if (staff != null)
+            for (ShkStaff s : staff)
+                if (suggestedId != null && s.getCustomerId() == suggestedId) {
+                    suggestedListed = true;
+                    break;
+                }
+        if (suggestedId != null && !suggestedListed && suggestedName != null)
+            out.add(new ShkStaff(suggestedId, suggestedName, suggestedCode));
+        if (staff != null)
+            out.addAll(staff);
+
+        String q = foldVietnamese(query);
+        if (q.isEmpty())
+            return out;
+        List<ShkStaff> filtered = new ArrayList<>();
+        for (ShkStaff s : out)
+            if (foldVietnamese(s.getFullName()).contains(q) || foldVietnamese(s.getEmployeeCode()).contains(q))
+                filtered.add(s);
+        return filtered;
+    }
+
+    /** Bỏ dấu, chữ thường: gõ "bai" vẫn tìm ra "Bài". */
+    static String foldVietnamese(String s) {
+        if (s == null)
+            return "";
+        String n = java.text.Normalizer.normalize(s.trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replace('đ', 'd').replace('Đ', 'D');
+        return n.toLowerCase(Locale.ROOT);
+    }
+
+    // ------------------------------------------------------------------ điền phiếu
+
+    /**
+     * Chép {@code Form} của prefill vào phiếu. Trường server để null thì:
+     * <ul>
+     *   <li>bể, nhân viên kho: xoá, vì của mẻ cũ (nếu có) không còn đúng; người dùng chọn lại;</li>
+     *   <li>số lượng, số chứng nhận, đồng hồ: giữ giá trị đang có để người dùng nhập tay.</li>
+     * </ul>
+     * Giờ nạp lấy theo giờ mẻ, giờ kiểm tra tự điền tối thiểu để lưu được.
+     */
+    public static void applyPrefill(TruckFuelModel model, ShkPrefill.Form form, Date now) {
+        model.setDeliverySessionId(form.getDeliverySessionId());
+        model.setShkWarehouseId(form.getShkWarehouseId());
+        model.setShkDischargePortId(form.getShkDischargePortId());
+
+        model.setShkTankId(form.getShkTankId());
+        model.setTankNo(form.getTankNo());
+        model.setShkDeliveryPersonId(form.getShkDeliveryPersonId());
+        model.setShkDeliveryPersonName(form.getShkDeliveryPersonName());
+        model.setShkDeliveryPersonCode(form.getShkDeliveryPersonCode());
+
+        if (form.getAmount() != null)
+            model.setAmount(form.getAmount());
+        if (form.getQcNo() != null && !form.getQcNo().trim().isEmpty())
+            model.setQcNo(form.getQcNo().trim());
+        if (form.getAccumulateRefuelAmount() != null)
+            model.setAccumulateRefuelAmount(form.getAccumulateRefuelAmount());
+        if (form.getTruckMeterEnd() != null)
+            model.setTruckMeterEnd(form.getTruckMeterEnd());
+        if (form.getShkClockEnd() != null)
+            model.setShkClockEnd(form.getShkClockEnd());
+
+        B2502TimeRules.Times t = B2502TimeRules.fillFromBatch(form.getStartTime(), form.getEndTime(), now);
+        model.setStartTime(t.start);
+        model.setEndTime(t.end);
+        model.setTestStartTime(t.testStart);
+        model.setTestEndTime(t.testEnd);
+    }
+
+    /** Chọn bể trong danh sách bể của kho: tên bể lên phiếu, server cũng ghi TankNo theo bể này. */
+    public static void applyTank(TruckFuelModel model, ShkWarehouse.Tank tank) {
+        model.setShkTankId(tank.getTankId());
+        model.setTankNo(tank.getTankName());
+    }
+
+    public static void applyStaff(TruckFuelModel model, ShkStaff staff) {
+        model.setShkDeliveryPersonId(staff.getCustomerId());
+        model.setShkDeliveryPersonName(staff.getFullName());
+        model.setShkDeliveryPersonCode(staff.getEmployeeCode());
+    }
+
+    /** Phiếu đã gắn mẻ thì bể phải chọn trong danh sách của kho, không gõ tay. */
+    public static boolean isLinked(TruckFuelModel model) {
+        return model.getDeliverySessionId() != null && model.getShkWarehouseId() != null;
+    }
+}

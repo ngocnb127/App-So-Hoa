@@ -1,0 +1,285 @@
+package com.megatech.fms.helpers;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+
+import androidx.test.core.app.ApplicationProvider;
+
+import com.megatech.fms.FMSApplication;
+import com.megatech.fms.model.TruckFuelModel;
+import com.megatech.fms.model.TruckModel;
+import com.megatech.fms.model.shk.ShkDeliverySession;
+import com.megatech.fms.model.shk.ShkPrefill;
+import com.megatech.fms.model.shk.ShkStaff;
+import com.megatech.fms.model.shk.ShkWarehouse;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+
+/**
+ * "Nhập từ Số hoá kho" trên phiếu BM2502, theo {@code BM2502_SHK_MEXUAT_ANDROID.md}
+ * (server f55300d). JSON trong test chép từ ví dụ của đặc tả.
+ *
+ * <p>Chủ dự án chốt ngày 2026-09-30: giờ nạp kế thừa giờ bắt đầu / kết thúc nhập của mẻ, giờ
+ * kiểm tra tự điền tối thiểu để lưu được ngay.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33, application = com.megatech.fms.FMSApplication.class)
+public class ShkImportTest {
+
+    private static final String WAREHOUSES = "[{ \"WarehouseId\": 23, \"WarehouseCode\": \"SGN\", "
+            + "\"WarehouseName\": \"NLHK sân bay Tân Sơn Nhất – K3\","
+            + "\"DischargePorts\": [{ \"DischargePortId\": 18, \"DischargePortName\": \"HX1 -SGN K3\", \"IsActive\": true, \"Unit\": \"LIT\" },"
+            + "{ \"DischargePortId\": 19, \"DischargePortName\": \"HX2 cũ\", \"IsActive\": false }],"
+            + "\"Tanks\": [{ \"TankId\": 161, \"WarehouseId\": 23, \"TankName\": \"K3-T3\", \"TankCode\": \"TK-K3-T3\", \"TankNumber\": 3, \"IsActive\": true }] },"
+            + "{ \"WarehouseId\": 10, \"WarehouseCode\": \"HAN\", \"WarehouseName\": \"Nội Bài\" }]";
+
+    private static final String SESSION_30698 = "{ \"DeliverySessionId\": 30698, \"WarehouseId\": 10, "
+            + "\"DischargePortId\": 1, \"DischargePortName\": \"HX1_Noi_Bai\","
+            + "\"Time\": \"2026-09-29T20:38:59.29\", \"StartTime\": \"2026-09-29T20:26:23\", \"EndTime\": \"2026-09-29T20:38:46\","
+            + "\"GrossQuality\": 4692.0, \"Unit\": \"USG\", \"Gallon\": 4692.00, \"ClockStart\": 53381223.0, \"ClockEnd\": 53385915.0,"
+            + "\"HasDeliveryNote\": true, \"CertificateNo\": \"832\", \"TankId\": 99, \"TankName\": \"TK-3\","
+            + "\"DeliveryPersonId\": 1431, \"DeliveryPersonName\": \"Chu Văn Bài\", \"DeliveryPersonCode\": \"200105010\","
+            + "\"NoteTruckCode\": \"HAN3-20-7010\", \"UsedByTruckFuelId\": null }";
+
+    private static final String PREFILL = "{ \"TruckId\": 91, \"TruckCode\": \"HAN3-20-7004\", \"Time\": \"2026-09-29T23:10:00\","
+            + "\"Form\": { \"DeliverySessionId\": 30698, \"Amount\": 4692.00, \"QCNo\": \"832\", \"TankNo\": \"TK-3\","
+            + "\"ShkWarehouseId\": 10, \"ShkDischargePortId\": 1, \"ShkTankId\": 99,"
+            + "\"ShkDeliveryPersonId\": 1431, \"ShkDeliveryPersonName\": \"Chu Văn Bài\", \"ShkDeliveryPersonCode\": \"200105010\","
+            + "\"StartTime\": \"2026-09-29T20:26:23\", \"EndTime\": \"2026-09-29T20:38:46\","
+            + "\"AccumulateRefuelAmount\": 0.00, \"TruckMeterEnd\": 81307232.00, \"ShkClockEnd\": 53385915.0 },"
+            + "\"Meter\": { \"MeterUnit\": \"GAL\", \"Baseline\": 81307232.00 },"
+            + "\"Session\": " + SESSION_30698 + ","
+            + "\"Warnings\": [{ \"Code\": \"SESSION_OTHER_TRUCK\", \"Message\": \"Phiếu xuất SHK của mẻ này ghi xe nhận HAN3-20-7010, không phải xe HAN3-20-7004.\" }] }";
+
+    /** Mẻ ở SGN: kho chưa lập phiếu xuất, chỉ có số GL, đồng hồ, giờ. */
+    private static final String PREFILL_NO_NOTE = "{ \"TruckId\": 91, \"Form\": { \"DeliverySessionId\": 40001, "
+            + "\"Amount\": 3000.0, \"ShkWarehouseId\": 23, \"ShkDischargePortId\": 18,"
+            + "\"StartTime\": \"2026-09-30T08:00:00\", \"EndTime\": \"2026-09-30T08:20:00\" }, \"Warnings\": [] }";
+
+    @Before
+    public void setUp() {
+        Context context = ApplicationProvider.getApplicationContext();
+        TruckModel setting = new TruckModel();
+        setting.setTruckId(91);
+        setting.setTruckNo("HAN3-20-7004");
+        ((FMSApplication) context).saveSetting(setting, false);
+    }
+
+    private static Date at(int day, int hour, int minute, int second) {
+        Calendar c = Calendar.getInstance();
+        c.set(2026, Calendar.SEPTEMBER, day, hour, minute, second);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTime();
+    }
+
+    private static ShkDeliverySession session(String json) {
+        return ShkImport.GSON.fromJson(json, ShkDeliverySession.class);
+    }
+
+    private static ShkPrefill prefill(String json) {
+        ShkImport.Result<ShkPrefill> r = ShkImport.parsePrefill(new HttpResponse(200, json));
+        assertTrue(r.error, r.ok());
+        return r.data;
+    }
+
+    // ------------------------------------------------------------------ đọc JSON
+
+    @Test
+    public void docDuocGioCoPhanLeGiay() {
+        ShkDeliverySession s = session(SESSION_30698);
+        assertEquals("giờ kèm .29 giây vẫn phải đọc được", at(29, 20, 38, 59), s.getTime());
+        assertEquals(at(29, 20, 26, 23), s.getStartTime());
+        assertEquals(Double.valueOf(4692.0), s.getGallon());
+        assertEquals("HAN3-20-7010", s.getNoteTruckCode());
+    }
+
+    @Test
+    public void khoChiLayHongVaBeDangHoatDong() {
+        List<ShkWarehouse> list = ShkImport.parseWarehouses(new HttpResponse(200, WAREHOUSES)).data;
+        assertEquals(2, list.size());
+        assertEquals("họng ngừng hoạt động không được hiện", 1, list.get(0).getActivePorts().size());
+        assertEquals(18, list.get(0).getActivePorts().get(0).getDischargePortId());
+        assertEquals("K3-T3", list.get(0).getActiveTanks().get(0).getTankName());
+        assertTrue("kho không có họng/bể không được làm hỏng màn hình", list.get(1).getActivePorts().isEmpty());
+    }
+
+    @Test
+    public void loiMayChuKhongLamHongMaCoCauBao() {
+        ShkImport.Result<List<ShkWarehouse>> r = ShkImport.parseWarehouses(new HttpResponse(503, null));
+        assertFalse(r.ok());
+        assertTrue("503 là SHK mất kết nối, phải bảo nhập tay", r.error.contains("nhập tay"));
+        assertTrue("server bản cũ trả 404", ShkImport.parseStaff(new HttpResponse(404, null)).error.contains("chưa hỗ trợ"));
+        assertFalse(ShkImport.parseSessions(new HttpResponse(200, "<html>")).ok());
+    }
+
+    @Test
+    public void thanLoi409LayDungMessage() {
+        assertEquals("Mẻ đã có phiếu #812", ShkImport.postErrorMessage(
+                new HttpResponse(409, "{\"Success\":false,\"Message\":\"Mẻ đã có phiếu #812\",\"TruckFuelId\":812}")));
+        assertTrue("409 không có thân vẫn phải có câu báo",
+                ShkImport.postErrorMessage(new HttpResponse(409, null)).contains("chọn mẻ khác"));
+    }
+
+    // ------------------------------------------------------------------ danh sách mẻ
+
+    @Test
+    public void khoMacDinhTheoSanBayCuaXe() {
+        List<ShkWarehouse> list = ShkImport.parseWarehouses(new HttpResponse(200, WAREHOUSES)).data;
+        assertEquals(1, ShkImport.defaultWarehouseIndex(list, "HAN"));
+        assertEquals(0, ShkImport.defaultWarehouseIndex(list, "sgn"));
+        assertEquals("không khớp thì lấy kho đầu", 0, ShkImport.defaultWarehouseIndex(list, "PQC"));
+        assertEquals(0, ShkImport.defaultWarehouseIndex(list, null));
+    }
+
+    @Test
+    public void meGhiDungXeLenDauBoQuaGachVaHoaThuong() {
+        ShkDeliverySession other = session(SESSION_30698);
+        ShkDeliverySession own = session(SESSION_30698.replace("30698", "30623")
+                .replace("HAN3-20-7010", "han3 207004").replace("20:26:23", "08:00:00"));
+        List<ShkDeliverySession> sorted = ShkImport.sortSessions(Arrays.asList(other, own), "HAN3-20-7004");
+        assertEquals("mẻ của chính xe phải lên đầu dù cũ hơn", 30623, sorted.get(0).getDeliverySessionId());
+        assertTrue(ShkImport.isForTruck(own, "HAN3-20-7004"));
+        assertFalse(ShkImport.isForTruck(other, "HAN3-20-7004"));
+    }
+
+    @Test
+    public void dongMeHienSanLuongDonViVaGL() {
+        String line = ShkImport.describe(session(SESSION_30698));
+        assertEquals("29/09 20:26–20:38 · 4.692 USG = 4.692 GL · CN 832 · TK-3", line);
+    }
+
+    @Test
+    public void canhBaoMeGhiSaiDonViVuotDungTichXe() {
+        ShkDeliverySession wrongUnit = session(SESSION_30698.replace("\"Gallon\": 4692.00", "\"Gallon\": 59185.0"));
+        assertTrue(ShkImport.exceedsCapacity(wrongUnit, 5000));
+        assertFalse(ShkImport.exceedsCapacity(session(SESSION_30698), 5000));
+        assertFalse("xe chưa có dung tích thì không cảnh báo bừa", ShkImport.exceedsCapacity(wrongUnit, 0));
+    }
+
+    // ------------------------------------------------------------------ cảnh báo
+
+    @Test
+    public void mucCanhBaoTheoCode() {
+        assertEquals(ShkImport.WarningLevel.BLOCKING, ShkImport.levelOf("SESSION_USED"));
+        assertEquals(ShkImport.WarningLevel.UNAVAILABLE, ShkImport.levelOf("SHK_UNAVAILABLE"));
+        assertEquals(ShkImport.WarningLevel.MUST_CONFIRM, ShkImport.levelOf("SESSION_OTHER_TRUCK"));
+        assertEquals(ShkImport.WarningLevel.INFO, ShkImport.levelOf("METER_GAP"));
+        assertEquals("code lạ chỉ là thông tin", ShkImport.WarningLevel.INFO, ShkImport.levelOf("NEW_CODE"));
+
+        List<ShkPrefill.Warning> ws = Arrays.asList(
+                new ShkPrefill.Warning("METER_GAP", "a"),
+                new ShkPrefill.Warning("SESSION_NOTE_MISMATCH", "b"));
+        assertEquals(ShkImport.WarningLevel.MUST_CONFIRM, ShkImport.worstLevel(ws));
+        assertEquals("• a\n\n• b", ShkImport.warningText(ws));
+        assertNull(ShkImport.worstLevel(prefill(PREFILL_NO_NOTE).getWarnings()));
+    }
+
+    // ------------------------------------------------------------------ điền phiếu
+
+    @Test
+    public void chepFormVaoPhieuKeThuaGioNhapCuaMe() {
+        ShkPrefill p = prefill(PREFILL);
+        assertEquals(ShkImport.WarningLevel.MUST_CONFIRM, ShkImport.worstLevel(p.getWarnings()));
+
+        TruckFuelModel model = new TruckFuelModel();
+        model.setQcNo("QC-CU");
+        ShkImport.applyPrefill(model, p.getForm(), at(30, 9, 0, 0));
+
+        assertEquals(Integer.valueOf(30698), model.getDeliverySessionId());
+        assertEquals(4692.0, model.getAmount(), 0);
+        assertEquals("832", model.getQcNo());
+        assertEquals("TK-3", model.getTankNo());
+        assertEquals(Integer.valueOf(99), model.getShkTankId());
+        assertEquals(Integer.valueOf(1431), model.getShkDeliveryPersonId());
+        assertEquals("Chu Văn Bài (200105010)", model.getShkDeliveryPersonLabel());
+        assertEquals(Integer.valueOf(10), model.getShkWarehouseId());
+        assertEquals(Double.valueOf(81307232.0), model.getTruckMeterEnd());
+        assertEquals(Double.valueOf(53385915.0), model.getShkClockEnd());
+
+        assertEquals("giờ bắt đầu nạp là giờ bắt đầu nhập của mẻ", at(29, 20, 26, 23), model.getStartTime());
+        assertEquals("giờ kết thúc nạp là giờ kết thúc nhập của mẻ", at(29, 20, 38, 46), model.getEndTime());
+        assertEquals("phiếu phải lưu được ngay", B2502TimeRules.Problem.OK, B2502TimeRules.check(
+                model.getStartTime(), model.getEndTime(), model.getTestStartTime(), model.getTestEndTime()));
+        assertTrue(ShkImport.isLinked(model));
+    }
+
+    @Test
+    public void khoChuaLapPhieuXuatThiGiuSoCnVaDeTrongBeNhanVien() {
+        TruckFuelModel model = new TruckFuelModel();
+        model.setQcNo("QC-CU");
+        // phiếu đang gắn một mẻ khác của HAN: đổi sang mẻ SGN thì bể/nhân viên cũ không còn đúng
+        ShkImport.applyPrefill(model, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+        ShkImport.applyPrefill(model, prefill(PREFILL_NO_NOTE).getForm(), at(30, 9, 0, 0));
+
+        assertEquals(Integer.valueOf(40001), model.getDeliverySessionId());
+        assertEquals(3000.0, model.getAmount(), 0);
+        assertEquals("kho không có số CN thì giữ số đang có cho người dùng soát", "832", model.getQcNo());
+        assertNull("bể của mẻ cũ phải bị xoá để chọn lại", model.getShkTankId());
+        assertNull(model.getTankNo());
+        assertNull("nhân viên của mẻ cũ phải bị xoá để chọn lại", model.getShkDeliveryPersonId());
+        assertNull(model.getShkDeliveryPersonLabel());
+        assertEquals(Integer.valueOf(23), model.getShkWarehouseId());
+        assertEquals(at(30, 8, 0, 0), model.getStartTime());
+        assertEquals(at(30, 8, 20, 0), model.getEndTime());
+
+        ShkWarehouse sgn = ShkImport.parseWarehouses(new HttpResponse(200, WAREHOUSES)).data.get(0);
+        ShkImport.applyTank(model, sgn.getActiveTanks().get(0));
+        assertEquals(Integer.valueOf(161), model.getShkTankId());
+        assertEquals("K3-T3", model.getTankNo());
+        ShkImport.applyStaff(model, new ShkStaff(77, "Nguyễn Văn A", "300"));
+        assertEquals("Nguyễn Văn A (300)", model.getShkDeliveryPersonLabel());
+    }
+
+    @Test
+    public void mauMoiChuaGanMeThiBeVanGoTay() {
+        assertFalse(ShkImport.isLinked(new TruckFuelModel()));
+    }
+
+    @Test
+    public void guiLenServerDungTenTruong() {
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(PREFILL).getForm(), at(30, 9, 0, 0));
+        String json = model.toJson();
+        assertTrue(json, json.contains("\"DeliverySessionId\":30698"));
+        assertTrue(json, json.contains("\"ShkTankId\":99"));
+        assertTrue(json, json.contains("\"ShkDeliveryPersonId\":1431"));
+        assertTrue(json, json.contains("\"TruckMeterEnd\":8.1307232E7"));
+        assertTrue(json, json.contains("\"QCNo\":\"832\""));
+        assertTrue("server nhận AccumulateRefuelAmount, không phải AccumulatedRefuelAmount",
+                json.contains("\"AccumulateRefuelAmount\":"));
+        assertFalse("phiếu nhập tay không được gửi DeliverySessionId",
+                new TruckFuelModel().toJson().contains("DeliverySessionId"));
+    }
+
+    // ------------------------------------------------------------------ nhân viên
+
+    @Test
+    public void timNhanVienKhongDauVaGiuNguoiDuocGoiY() {
+        List<ShkStaff> staff = Arrays.asList(
+                new ShkStaff(1431, "Chu Văn Bài", "200105010"),
+                new ShkStaff(1500, "Đỗ Thị Hoa", "200105011"));
+
+        assertEquals(1, ShkImport.staffChoices(staff, "bai", null, null, null).size());
+        assertEquals("tìm theo mã", 1500, ShkImport.staffChoices(staff, "011", null, null, null).get(0).getCustomerId());
+        assertEquals("đ gõ thành d", 1, ShkImport.staffChoices(staff, "do thi", null, null, null).size());
+
+        List<ShkStaff> withMissing = ShkImport.staffChoices(staff, "", 9999, "Người Ngoài", "999");
+        assertEquals("người gợi ý không có trong danh sách phải hiện ở đầu", 9999, withMissing.get(0).getCustomerId());
+        assertEquals(3, withMissing.size());
+        assertEquals("người gợi ý có sẵn thì không thêm lần nữa",
+                2, ShkImport.staffChoices(staff, "", 1431, "Chu Văn Bài", "200105010").size());
+    }
+}
