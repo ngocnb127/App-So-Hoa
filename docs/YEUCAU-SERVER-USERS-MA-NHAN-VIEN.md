@@ -38,6 +38,20 @@ Thêm trường **`UserName`** (tên đăng nhập = mã nhân viên) vào mỗi
 - Chỉ thêm trường, **không đổi** trường cũ — app cũ bỏ qua trường lạ, không ảnh hưởng.
 - **Không** trả mật khẩu, token hay thông tin nhạy cảm khác.
 
+### 3.1. (Nên có) Trả `Creator*` trong phản hồi `POST api/receipts`
+
+Sau khi xuất phiếu, app lưu phản hồi của `POST api/receipts` làm bản trong máy. Phản hồi hiện
+**không có** `CreatorUserId / CreatorUserName / CreatorFullName` (đo phiếu `261A5NC`), nên in lại
+phiếu từ bản trong máy vẫn thiếu mã nhân viên của người ký nếu người đó không phải tài khoản đăng
+nhập. Trả thêm ba trường này (như `GET api/receipts/{id}`) là đủ.
+
+### Đo trên production (30-09-2026, tablet xe DEMO-03)
+
+- `GET api/users`, `api/users/611`, `api/users?id=611`: đều chỉ có `Id`, `Name`.
+- Phiếu `261A6FC`: tài khoản đăng nhập 416, người ký chọn là 611 (Đào Thanh Giang) → phiếu in họ
+  tên, **thiếu dòng mã nhân viên**. Log: `SELLER_MISMATCH num=261A6FC login=416
+  assigned=611,614, chosen=611` rồi `PRINT_OK`.
+
 ## 4. Phía app
 
 Đã sẵn sàng: `UserModel.userName` đọc trường `UserName`. Server trả là phiếu in đủ

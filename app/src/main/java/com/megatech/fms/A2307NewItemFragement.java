@@ -147,7 +147,7 @@ public class A2307NewItemFragement extends DialogFragment {
         this.model.Note8 ="Bằng mắt lốp không xẹp, phồng rộp, nứt, mòn quá giới hạn";
         this.model.Note1 ="Kẹp không bị hư hỏng, dây không bị đứt";
         this.model.Note2 ="Không bị đứt, mờ số niêm";
-        this.model.Note32 ="Kiểm tra lần lượt quay vòng các vị trí interlock trên xe tra nạp";
+        this.model.Note32 ="Kiểm tra tất cả vị trí interlock trên xe, đèn sáng, hoạt động bình thường";
         this.model.Note44 ="Tình trạng dây đai an toàn, các bản lề, chốt khóa... tra mỡ nếu cần";
         this.model.Note17 ="Không bị mòn quá giới hạn và không có hư hỏng và bị rò chảy";
         this.model.Note4 ="Vòng đai không bị mòn quá 4cm và không có các hư hỏng bất thường";
