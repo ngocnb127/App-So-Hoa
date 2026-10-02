@@ -87,7 +87,7 @@ import com.megatech.fms.data.entity.Product;
         BM2506.class,
         BM2509.class
         },
-        version = 14,
+        version = 15,
         exportSchema = false
         )
 @TypeConverters({Converters.class,
@@ -256,11 +256,7 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
-    /**
-     * Hai thay đổi cùng lên version 14 (gộp khi merge BM 25.06/25.09, chưa phát hành bản 13/14):
-     * đánh dấu bản sao mẻ xe khác để Room loại chúng khỏi mọi hàng đợi POST, và thêm bảng
-     * BM2506 (biên bản lấy mẫu) / BM2509 (kiểm tra đối chứng).
-     */
+    /** Đánh dấu bản sao mẻ xe khác để Room loại chúng khỏi mọi hàng đợi POST. */
     static final Migration MIGRATION_13_14 = new Migration(13, 14) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase database) {
@@ -268,6 +264,26 @@ public abstract class AppDatabase extends RoomDatabase {
                     + "ADD COLUMN remoteReplica INTEGER NOT NULL DEFAULT 0");
             database.execSQL("ALTER TABLE RefuelItem "
                     + "ADD COLUMN remoteOthersUidsJson TEXT");
+        }
+    };
+
+    /**
+     * Thêm bảng BM2506 (biên bản lấy mẫu) và BM2509 (kiểm tra đối chứng).
+     *
+     * <p>Có hai bản build test cùng ghi version 14 với schema khác nhau: bản replica (có cột
+     * {@code RefuelItem.remoteReplica}, chưa có bảng BM) và bản BM 25.06/25.09 (có bảng BM,
+     * chưa có cột replica). Bước này bù phần còn thiếu cho CẢ HAI nên máy test lên 15 không
+     * phải xoá dữ liệu.
+     */
+    static final Migration MIGRATION_14_15 = new Migration(14, 15) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            if (!hasColumn(database, "RefuelItem", "remoteReplica"))
+                database.execSQL("ALTER TABLE RefuelItem "
+                        + "ADD COLUMN remoteReplica INTEGER NOT NULL DEFAULT 0");
+            if (!hasColumn(database, "RefuelItem", "remoteOthersUidsJson"))
+                database.execSQL("ALTER TABLE RefuelItem "
+                        + "ADD COLUMN remoteOthersUidsJson TEXT");
             for (String table : new String[]{"BM2506", "BM2509"})
                 database.execSQL("CREATE TABLE IF NOT EXISTS " + table + " ("
                         + "time INTEGER,"
@@ -283,6 +299,17 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static boolean hasColumn(SupportSQLiteDatabase database, String table, String column) {
+        try (Cursor cursor = database.query("PRAGMA table_info(" + table + ")")) {
+            int nameIndex = cursor.getColumnIndexOrThrow("name");
+            while (cursor.moveToNext()) {
+                if (column.equals(cursor.getString(nameIndex)))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     public abstract RefuelItemDao refuelItemDao();
     public static AppDatabase getInstance(Context context) {
         if (INSTANCE == null) {
@@ -295,7 +322,8 @@ public abstract class AppDatabase extends RoomDatabase {
                     INSTANCE = Room.databaseBuilder(context.getApplicationContext(),
                                     AppDatabase.class, BuildConfig.DB_FILE)
                             .addMigrations(MIGRATION_9_10, MIGRATION_10_11,
-                                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+                                    MIGRATION_14_15)
                             .fallbackToDestructiveMigration()  // lưới an toàn cho máy version cổ
                             .build();
                 }
