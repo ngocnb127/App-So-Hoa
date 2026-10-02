@@ -40,6 +40,14 @@
                 android:textColor="@color/colorWhite" />
 
             <Button
+                android:id="@+id/bm_new_print"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginStart="16dp"
+                android:text="@string/print" />
+
+            <Button
                 android:id="@+id/bm_new_save"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

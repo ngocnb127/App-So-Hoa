@@ -23,9 +23,12 @@ import androidx.databinding.DataBindingUtil;
 import androidx.databinding.ViewDataBinding;
 import androidx.fragment.app.DialogFragment;
 
+import com.megatech.fms.helpers.BMFormPrinter;
+import com.megatech.fms.helpers.ZebraWorker;
 import com.megatech.fms.model.BM2509Model;
 import com.megatech.fms.model.BaseModel;
 import com.megatech.fms.model.FlightModel;
+import com.megatech.fms.model.TruckModel;
 import com.megatech.fms.view.FlightArrayAdapter;
 
 import java.util.ArrayList;
@@ -51,6 +54,14 @@ public abstract class BMFormItemFragment<T extends BaseModel> extends DialogFrag
 
     // lưu offline + đồng bộ (DataHelper.postBM25xx)
     protected abstract void saveModel();
+
+    // tên biểu mẫu cho log máy in, ví dụ "BM 25.06"
+    protected abstract String getFormName();
+
+    // ZPL bản in nhiệt (BMFormPrinter)
+    protected abstract String createZpl(BMFormPrinter.Options options);
+
+    private ZebraWorker zebra;
 
     @Nullable
     @Override
@@ -110,6 +121,8 @@ public abstract class BMFormItemFragment<T extends BaseModel> extends DialogFrag
                 dismiss();
             else if (id == R.id.bm_new_save)
                 save();
+            else if (id == R.id.bm_new_print)
+                print();
             else
                 onFieldClick(id);
         } catch (Throwable t) {
@@ -152,6 +165,49 @@ public abstract class BMFormItemFragment<T extends BaseModel> extends DialogFrag
                 dismiss();
             }
         }.execute();
+    }
+
+    // In đúng nội dung đang hiển thị; không lưu, không đồng bộ — in lại bao nhiêu lần cũng được.
+    private void print() {
+        BaseActivity activity = (BaseActivity) requireActivity();
+        if (!BuildConfig.THERMAL_PRINTER) {
+            activity.showInfoMessage(R.string.printer_nhiet);
+            return;
+        }
+        FMSApplication app = FMSApplication.getApplication();
+        BMFormPrinter.Options options = new BMFormPrinter.Options()
+                .truckNo(app.getTruckNo())
+                .zq520(app.getSetting() != null
+                        && app.getSetting().getThermalPrinterType() == TruckModel.THERMAL_PRINTER_TYPE.ZQ520);
+        if (app.getUser() != null && app.getUser().getInvoiceName() != null)
+            options.companyName(app.getUser().getInvoiceName());
+        String zpl = createZpl(options);
+
+        if (zebra == null) {
+            zebra = new ZebraWorker(activity);
+            zebra.setStateListener(new ZebraWorker.ZebraStateListener() {
+                @Override
+                public void onConnectionError() {
+                    activity.runOnUiThread(() -> {
+                        activity.closeProgressDialog();
+                        activity.showErrorMessage(R.string.print_bm7501_no_printer);
+                    });
+                }
+
+                @Override
+                public void onError() {
+                    onConnectionError();
+                }
+
+                @Override
+                public void onSuccess() {
+                    activity.runOnUiThread(activity::closeProgressDialog);
+                }
+            });
+        }
+        activity.setProgressDialog();
+        String name = getFormName();
+        new Thread(() -> zebra.printForm(name, zpl), name + "-Print").start();
     }
 
     public interface OnValue<V> {

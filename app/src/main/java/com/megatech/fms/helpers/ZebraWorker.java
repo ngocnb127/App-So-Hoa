@@ -405,6 +405,33 @@ public class ZebraWorker {
         }
     }
 
+    /**
+     * In một biểu mẫu đã dựng sẵn ZPL, không có ảnh chữ ký (BM 25.06, BM 25.09). Giống
+     * {@link #print7501}: CHỜ in xong mới trả về, lối gọi tự chạy nền.
+     */
+    public void printForm(String documentName, String zpl) {
+        runOnPrinterThreadAndWait(() -> doPrintForm(documentName, zpl));
+    }
+
+    private void doPrintForm(String documentName, String zpl) {
+        currentDocument = documentName;
+        if (!ensureConnection()) {
+            onConnectionError(PrintDiagnostics.Stage.CONNECT,
+                    documentName + ": không mở được kết nối tới máy in");
+            return;
+        }
+        try {
+            openConnection();
+            if (!preparePrinter()) return;
+            print(zpl);
+            con.close();
+            onSuccess();
+        } catch (Exception ex) {
+            PrinterProvisioner.forget(context, getAddress());
+            onError(PrintDiagnostics.Stage.SEND, "In " + documentName + " thất bại", ex);
+        }
+    }
+
     private void storeSignature(ZebraPrinter zebraPrinter, String grfName, String path) {
         if (path == null || path.isEmpty()) return;
         try {

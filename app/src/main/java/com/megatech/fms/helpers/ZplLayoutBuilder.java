@@ -189,21 +189,27 @@ public final class ZplLayoutBuilder {
     /**
      * Cặp "nhãn : giá trị" — nhãn trái, giá trị phải, giống bố cục các phiếu hiện hành.
      * Giá trị rỗng in thành dấu chấm để bản giấy không có ô trống vô nghĩa.
+     *
+     * <p>Nhãn dài hơn cột nhãn thì xuống dòng trong cột, không in một dòng rồi để máy in ép
+     * phần dư đè lên dấu hai chấm (nhãn đánh số của BM 25.06/25.09 dài hơn nhãn BM 75.01).
      */
     public ZplLayoutBuilder addLabelValue(String label, String value) {
         String shown = isBlank(value) ? "....." : value;
         int valueWidth = printWidth - LABEL_WIDTH - 20;
 
+        List<String> labelLines = wrapToWidth(label, LABEL_WIDTH - 12, fontSize);
         List<String> valueLines = wrapToWidth(shown, valueWidth, fontSize);
         int startY = y;
 
-        field(0, LABEL_WIDTH, Align.LEFT, label);
+        for (int i = 0; i < labelLines.size(); i++) {
+            fieldAt(0, startY + i * fontSize, LABEL_WIDTH, Align.LEFT, labelLines.get(i));
+        }
         fieldAt(LABEL_WIDTH - 10, startY, 10, Align.CENTER, ":");
 
-        for (String line : valueLines) {
-            fieldAt(LABEL_WIDTH, y, valueWidth, Align.RIGHT, line);
-            y += fontSize;
+        for (int i = 0; i < valueLines.size(); i++) {
+            fieldAt(LABEL_WIDTH, startY + i * fontSize, valueWidth, Align.RIGHT, valueLines.get(i));
         }
+        y = startY + Math.max(labelLines.size(), valueLines.size()) * fontSize;
         return this;
     }
 

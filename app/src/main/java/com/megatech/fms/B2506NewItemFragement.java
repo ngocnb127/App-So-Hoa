@@ -2,6 +2,7 @@ package com.megatech.fms;
 
 import android.view.View;
 
+import com.megatech.fms.helpers.BMFormPrinter;
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.model.BM2506Model;
 import com.megatech.fms.model.UserModel;
@@ -80,5 +81,15 @@ public class B2506NewItemFragement extends BMFormItemFragment<BM2506Model> {
     @Override
     protected void saveModel() {
         DataHelper.postBM2506(model);
+    }
+
+    @Override
+    protected String getFormName() {
+        return "BM 25.06";
+    }
+
+    @Override
+    protected String createZpl(BMFormPrinter.Options options) {
+        return BMFormPrinter.createZpl(model, options);
     }
 }
