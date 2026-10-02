@@ -608,6 +608,134 @@ public final class ShkImport {
         return allowed.isEmpty() ? null : allowed.get(0).getWarehouseId();
     }
 
+    // ------------------------------------------------------------------ đồng hồ xe
+
+    /** Lệch dưới mức này giữa số GL của mẻ và số tính từ đồng hồ thì coi là khớp. */
+    public static final double METER_MISMATCH_MIN_GALLON = 20;
+    /** ... hoặc dưới tỉ lệ này của số GL mẻ, lấy mức lớn hơn. */
+    public static final double METER_MISMATCH_RATIO = 0.02;
+
+    /** Số GL xe đã xuất cho tàu bay kể từ phiếu BM2502 trước, tính từ đồng hồ xe. */
+    public static final class MeterFill {
+        /** Số đồng hồ kết thúc ở phiếu BM2502 trước. */
+        public final double baseline;
+        /** Số đồng hồ kết thúc hiện tại của xe. */
+        public final double current;
+        /** {@code current - baseline}, đã quy ra gallon và làm tròn. */
+        public final double gallon;
+        /** Đơn vị đồng hồ của xe, {@code GAL} hoặc {@code L}. */
+        public final String unit;
+        /** Số đồng hồ của phiếu trước lấy từ máy vì server chưa có (phiếu trước chờ đồng bộ). */
+        public final boolean localBaseline;
+
+        MeterFill(double baseline, double current, double gallon, String unit, boolean localBaseline) {
+            this.baseline = baseline;
+            this.current = current;
+            this.gallon = gallon;
+            this.unit = unit;
+            this.localBaseline = localBaseline;
+        }
+    }
+
+    static boolean isLiterMeter(String unit) {
+        if (unit == null)
+            return false;
+        String u = unit.trim().toUpperCase(Locale.ROOT);
+        return u.equals("L") || u.startsWith("LIT");
+    }
+
+    /**
+     * Số gallon xe cần nhập = số đồng hồ kết thúc hiện tại của xe − số đồng hồ kết thúc ở phiếu
+     * BM2502 trước (chủ dự án chốt 2026-10-02), điền vào ô "đã xuất cho tàu bay".
+     *
+     * <p>Số hiện tại lấy theo server. Số của phiếu trước lấy số LỚN HƠN giữa server và máy: đồng
+     * hồ chỉ tăng, nên số lớn hơn là của phiếu gần hơn — phiếu trước tạo offline, chưa đồng bộ
+     * thì server chưa biết. Đồng hồ đếm lít thì quy ra gallon.
+     *
+     * @return {@code null} khi thiếu số đồng hồ hoặc đồng hồ giảm (giữ số server đã điền)
+     */
+    public static MeterFill meterFill(ShkPrefill prefill) {
+        ShkPrefill.Meter meter = prefill.getMeter();
+        Double current = meter != null ? meter.getCurrentMeter() : null;
+        Double server = meter != null ? meter.getBaseline() : null;
+        Double local = prefill.getLocalBaseline();
+        if (current == null)
+            return null;
+        Double baseline = server;
+        boolean fromDevice = false;
+        if (local != null && local <= current && (server == null || local > server)) {
+            baseline = local;
+            fromDevice = true;
+        }
+        if (baseline == null || current < baseline)
+            return null;
+        String unit = meter.getMeterUnit();
+        double raw = current - baseline;
+        double gallon = Math.round(isLiterMeter(unit)
+                ? raw / com.megatech.fms.model.RefuelItemData.GALLON_TO_LITTER : raw);
+        return new MeterFill(baseline, current, gallon, unit, fromDevice);
+    }
+
+    /**
+     * Điền số tính từ đồng hồ vào ô "Lượng nhiên liệu đã xuất cho tàu bay" và số đồng hồ hiện
+     * tại vào {@code TruckMeterEnd}. Không tính được thì giữ số {@code Form} của server.
+     */
+    public static MeterFill applyMeter(TruckFuelModel model, ShkPrefill prefill) {
+        MeterFill fill = meterFill(prefill);
+        if (fill != null) {
+            model.setAccumulateRefuelAmount(fill.gallon);
+            model.setTruckMeterEnd(fill.current);
+        }
+        return fill;
+    }
+
+    /** Số GL của mẻ lệch nhiều so với số đồng hồ xe đã xuất: nhầm mẻ, hoặc xe chưa đầy trước đó. */
+    public static boolean meterMismatch(MeterFill fill, double batchGallon) {
+        if (fill == null || batchGallon <= 0)
+            return false;
+        double tolerance = Math.max(METER_MISMATCH_MIN_GALLON, batchGallon * METER_MISMATCH_RATIO);
+        return Math.abs(batchGallon - fill.gallon) > tolerance;
+    }
+
+    /** Dòng giải thích dưới ô "đã xuất cho tàu bay", ví dụ {@code Đồng hồ xe: 81.307.232 − 81.302.000 = 5.232 GL}. */
+    public static String meterText(MeterFill fill, double batchGallon) {
+        if (fill == null)
+            return null;
+        StringBuilder sb = new StringBuilder("Đồng hồ xe: ")
+                .append(number(fill.current)).append(" − ").append(number(fill.baseline))
+                .append(isLiterMeter(fill.unit) ? " (lít)" : "")
+                .append(" = ").append(number(fill.gallon)).append(" GL");
+        if (fill.localBaseline)
+            sb.append(" (số phiếu trước lấy trên máy)");
+        if (meterMismatch(fill, batchGallon))
+            sb.append("\n⚠ Lệch ").append(number(Math.abs(batchGallon - fill.gallon)))
+                    .append(" GL so với số GL của mẻ (").append(number(batchGallon))
+                    .append("): kiểm tra lại mẻ hoặc xe chưa đầy ở lần nhập trước");
+        return sb.toString();
+    }
+
+    /**
+     * Số đồng hồ kết thúc ở phiếu BM2502 trước của xe, trong các phiếu trên máy: phiếu gần nhất
+     * (theo giờ) không phải phiếu đang lập, chưa xoá, có ghi số đồng hồ.
+     */
+    public static Double previousTruckMeterEnd(List<TruckFuelModel> forms, int truckId, TruckFuelModel current) {
+        TruckFuelModel best = null;
+        if (forms != null)
+            for (TruckFuelModel f : forms) {
+                if (f.getTruckId() != truckId || f.isDeleted() || f.getTruckMeterEnd() == null)
+                    continue;
+                if (current != null && current.getLocalId() > 0 && f.getLocalId() == current.getLocalId())
+                    continue;
+                if (current != null && current.getTime() != null && f.getTime() != null
+                        && f.getTime().after(current.getTime()))
+                    continue;
+                if (best == null || (f.getTime() != null
+                        && (best.getTime() == null || f.getTime().after(best.getTime()))))
+                    best = f;
+            }
+        return best != null ? best.getTruckMeterEnd() : null;
+    }
+
     /** Phiếu đã gắn mẻ thì bể phải chọn trong danh sách của kho, không gõ tay. */
     public static boolean isLinked(TruckFuelModel model) {
         return model.getDeliverySessionId() != null && model.getDeliverySessionId() > 0

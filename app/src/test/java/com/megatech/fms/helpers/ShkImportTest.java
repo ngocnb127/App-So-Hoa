@@ -585,4 +585,113 @@ public class ShkImportTest {
         assertEquals("người gợi ý có sẵn thì không thêm lần nữa",
                 2, ShkImport.staffChoices(staff, "", 1431, "Chu Văn Bài", "200105010").size());
     }
+
+    // ------------------------------------------------------------------ đồng hồ xe
+
+    private static ShkPrefill prefillWithMeter(String unit, Double baseline, Double current) {
+        String meter = "\"Meter\": { \"MeterUnit\": \"" + unit + "\""
+                + (baseline != null ? ", \"Baseline\": " + baseline : "")
+                + (current != null ? ", \"CurrentMeter\": " + current : "") + " }";
+        return prefill("{ \"TruckId\": 91, \"Form\": { \"DeliverySessionId\": 30698, \"Amount\": 5232.0,"
+                + " \"AccumulateRefuelAmount\": 0.0, \"TruckMeterEnd\": 1.0 }, " + meter + " }");
+    }
+
+    /**
+     * Chủ dự án chốt 2026-10-02: số gallon xe cần nhập = số đồng hồ kết thúc hiện tại − số đồng
+     * hồ kết thúc ở phiếu BM2502 trước, điền vào ô "đã xuất cho tàu bay".
+     */
+    @Test
+    public void soGallonCanNhapTinhTuDongHoXe() {
+        ShkPrefill p = prefillWithMeter("GAL", 81302000.0, 81307232.4);
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, p.getForm(), at(30, 9, 0, 0));
+        ShkImport.MeterFill fill = ShkImport.applyMeter(model, p);
+
+        assertEquals(5232.0, fill.gallon, 0);
+        assertEquals("ô đã xuất cho tàu bay = hiệu hai số đồng hồ", 5232.0, model.getAccumulateRefuelAmount(), 0);
+        assertEquals(Double.valueOf(81307232.4), model.getTruckMeterEnd());
+        assertFalse(fill.localBaseline);
+        assertEquals("Đồng hồ xe: 81.307.232 − 81.302.000 = 5.232 GL", ShkImport.meterText(fill, 5232));
+    }
+
+    @Test
+    public void dongHoDemLitQuyRaGallon() {
+        ShkImport.MeterFill fill = ShkImport.meterFill(prefillWithMeter("L", 1000.0, 38854.0));
+        assertEquals("37.854 lít = 10.000 GL", 10000.0, fill.gallon, 0);
+        assertTrue(ShkImport.meterText(fill, 10000).contains("(lít)"));
+    }
+
+    /** Phiếu trước tạo offline, chưa đồng bộ: server chưa có số đồng hồ của nó, dùng số trên máy. */
+    @Test
+    public void phieuTruocChuaDongBoThiLaySoDongHoTrenMay() {
+        ShkPrefill p = prefillWithMeter("GAL", 1000.0, 9000.0);
+        p.setLocalBaseline(5000.0);
+        ShkImport.MeterFill fill = ShkImport.meterFill(p);
+        assertEquals("số lớn hơn là của phiếu gần hơn", 4000.0, fill.gallon, 0);
+        assertTrue(fill.localBaseline);
+        assertTrue(ShkImport.meterText(fill, 4000).contains("trên máy"));
+
+        p.setLocalBaseline(500.0);
+        assertEquals("số trên máy cũ hơn server thì dùng server", 8000.0, ShkImport.meterFill(p).gallon, 0);
+
+        ShkPrefill noServer = prefillWithMeter("GAL", null, 9000.0);
+        noServer.setLocalBaseline(6000.0);
+        assertEquals("server không có phiếu trước", 3000.0, ShkImport.meterFill(noServer).gallon, 0);
+
+        p.setLocalBaseline(9500.0);
+        assertEquals("số trên máy lớn hơn đồng hồ hiện tại là sai, bỏ qua", 8000.0,
+                ShkImport.meterFill(p).gallon, 0);
+    }
+
+    @Test
+    public void thieuSoDongHoThiGiuSoServerDaDien() {
+        TruckFuelModel model = new TruckFuelModel();
+        ShkPrefill noCurrent = prefillWithMeter("GAL", 1000.0, null);
+        ShkImport.applyPrefill(model, noCurrent.getForm(), at(30, 9, 0, 0));
+        model.setAccumulateRefuelAmount(123);
+        assertNull(ShkImport.applyMeter(model, noCurrent));
+        assertEquals(123.0, model.getAccumulateRefuelAmount(), 0);
+        assertNull("đồng hồ giảm thì không tính bừa", ShkImport.meterFill(prefillWithMeter("GAL", 9000.0, 8000.0)));
+        assertNull(ShkImport.meterText(null, 100));
+    }
+
+    @Test
+    public void canhBaoKhiSoGLCuaMeLechSoDongHo() {
+        ShkImport.MeterFill fill = ShkImport.meterFill(prefillWithMeter("GAL", 0.0, 5000.0));
+        assertFalse("lệch 20 GL vẫn coi là khớp", ShkImport.meterMismatch(fill, 5020));
+        assertFalse("lệch dưới 2% số GL mẻ là khớp", ShkImport.meterMismatch(fill, 5090));
+        assertTrue(ShkImport.meterMismatch(fill, 5200));
+        assertTrue(ShkImport.meterText(fill, 5200).contains("Lệch 200 GL"));
+        assertFalse("mẻ không có số GL thì không so", ShkImport.meterMismatch(fill, 0));
+    }
+
+    private static TruckFuelModel form(int localId, int truckId, int day, int hour, Double meterEnd) {
+        TruckFuelModel f = new TruckFuelModel();
+        f.setLocalId(localId);
+        f.setTruckId(truckId);
+        f.setTime(at(day, hour, 0, 0));
+        f.setTruckMeterEnd(meterEnd);
+        return f;
+    }
+
+    @Test
+    public void soDongHoPhieuTruocLayPhieuGanNhatCuaXe() {
+        TruckFuelModel deleted = form(4, 91, 29, 22, 9999.0);
+        deleted.setDeleted(true);
+        List<TruckFuelModel> forms = Arrays.asList(
+                form(1, 91, 28, 8, 1000.0),
+                form(2, 91, 29, 8, 2000.0),
+                form(3, 77, 29, 20, 5000.0),     // xe khác
+                deleted,
+                form(5, 91, 29, 21, null),       // phiếu cũ chưa có số đồng hồ
+                form(6, 91, 30, 23, 7000.0));    // sau phiếu đang lập
+
+        TruckFuelModel current = form(0, 91, 30, 9, null);
+        assertEquals(Double.valueOf(2000.0), ShkImport.previousTruckMeterEnd(forms, 91, current));
+
+        TruckFuelModel editing = form(2, 91, 29, 8, 2000.0);
+        assertEquals("sửa phiếu thì không lấy chính nó", Double.valueOf(1000.0),
+                ShkImport.previousTruckMeterEnd(forms, 91, editing));
+        assertNull(ShkImport.previousTruckMeterEnd(forms, 12, current));
+    }
 }

@@ -4420,6 +4420,14 @@ public class DataHelper {
         return ShkImport.parseReports(requireHttpClient().getShkTankReports(tankId, at));
     }
 
+    /**
+     * Số đồng hồ kết thúc ở phiếu BM2502 trước của xe, theo các phiếu trên máy (kể cả phiếu chờ
+     * đồng bộ). Chạm Room nên gọi ngoài luồng giao diện.
+     */
+    public static Double previousTruckMeterEnd(int truckId, TruckFuelModel current) {
+        return ShkImport.previousTruckMeterEnd(requireRepository().getAllTruckFuels(), truckId, current);
+    }
+
     public static ShkImport.Result<com.megatech.fms.model.shk.ShkPrefill> getBm2502Prefill(
             int truckId, int deliverySessionId, int truckFuelId) {
         return ShkImport.parsePrefill(requireHttpClient().getBm2502Prefill(truckId, deliverySessionId, truckFuelId));

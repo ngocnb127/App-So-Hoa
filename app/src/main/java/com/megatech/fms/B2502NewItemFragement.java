@@ -300,6 +300,11 @@ public class B2502NewItemFragement extends DialogFragment {
             ShkImport.applyPrefill(model, prefill.getForm(), new Date());
             batchTanks = prefill.getTanks();
             ShkImport.fillQcFromBatchTanks(model, prefill.getForm(), batchTanks);
+            // Số gallon cần nhập = đồng hồ hiện tại − đồng hồ ở phiếu trước -> ô "đã xuất cho tàu bay".
+            ShkImport.MeterFill meter = ShkImport.applyMeter(model, prefill);
+            showMeterInfo(meter);
+            Logger.appendLog("B2502", "SHK meter=" + (meter == null ? "none"
+                    : meter.current + "-" + meter.baseline + "=" + meter.gallon + (meter.localBaseline ? " local" : "")));
             Logger.appendLog("B2502", "SHK import session=" + model.getDeliverySessionId()
                     + ", amount=" + model.getAmount() + ", tank=" + model.getShkTankId()
                     + ", person=" + model.getShkDeliveryPersonId());
@@ -309,6 +314,18 @@ public class B2502NewItemFragement extends DialogFragment {
             else if (model.getShkDeliveryPersonId() == null)
                 chooseShkStaff();
         }).show();
+    }
+
+    /** Dòng giải thích số "đã xuất cho tàu bay" tính từ đồng hồ; đỏ khi lệch với số GL của mẻ. */
+    private void showMeterInfo(ShkImport.MeterFill meter) {
+        TextView info = binding != null ? binding.getRoot().findViewById(R.id.b2502_new_meter_info) : null;
+        if (info == null)
+            return;
+        String text = ShkImport.meterText(meter, model.getAmount());
+        info.setText(text);
+        info.setTextColor(ShkImport.meterMismatch(meter, model.getAmount())
+                ? android.graphics.Color.parseColor("#b00020") : android.graphics.Color.DKGRAY);
+        info.setVisibility(text == null ? View.GONE : View.VISIBLE);
     }
 
     /** Gắn nhầm mẻ: bỏ liên kết, lưu lại thì server trả mẻ về danh sách (đặc tả mục 7.4). */
@@ -621,6 +638,7 @@ public class B2502NewItemFragement extends DialogFragment {
                         case R.id.b2502_new_accumulatedRefuelAmount:
                             double db = numberFormat.parse(m_Text).doubleValue();
                                 model.setAccumulateRefuelAmount(db);
+                            showMeterInfo(null); // sửa tay: dòng tính từ đồng hồ không còn đúng
                             break;
                         case R.id.b2502_new_maintenance_staff:
                             model.setMaintenanceStaff(m_Text);

@@ -64,12 +64,45 @@ public class ShkPrefill {
         public String getMessage() { return message; }
     }
 
+    /** Đồng hồ xe tra nạp do server tính (đặc tả mục 4, {@code Bm2502Meter}). */
+    public static class Meter {
+        private String meterUnit;
+        private Double baseline;
+        private Double currentMeter;
+        private Double dispensedByMeter;
+        private String suggestedSource;
+
+        public Meter() {
+        }
+
+        public Meter(String meterUnit, Double baseline, Double currentMeter) {
+            this.meterUnit = meterUnit;
+            this.baseline = baseline;
+            this.currentMeter = currentMeter;
+        }
+
+        /** {@code GAL} hoặc {@code L}. */
+        public String getMeterUnit() { return meterUnit; }
+        /** Số đồng hồ kết thúc ở phiếu BM2502 trước của xe. */
+        public Double getBaseline() { return baseline; }
+        /** Số đồng hồ kết thúc hiện tại của xe (lần tra nạp gần nhất). */
+        public Double getCurrentMeter() { return currentMeter; }
+        public Double getDispensedByMeter() { return dispensedByMeter; }
+        public String getSuggestedSource() { return suggestedSource; }
+    }
+
     private int truckId;
     private String truckCode;
     private Date time;
     private Form form;
     private ShkDeliverySession session;
     private List<Warning> warnings;
+    private Meter meter;
+    /**
+     * Số đồng hồ kết thúc ở phiếu BM2502 trước, đọc từ máy (không phải JSON của server): phiếu
+     * trước có thể còn chờ đồng bộ nên server chưa biết.
+     */
+    private transient Double localBaseline;
     /**
      * Bể của kho, mỗi bể kèm phiếu hoá nghiệm mới nhất TẠI GIỜ XUẤT MẺ. Đã chọn mẻ thì chọn bể
      * trong danh sách này, không dùng {@code api/shk/warehouses}: phiếu tại giờ xuất trùng số
@@ -81,6 +114,9 @@ public class ShkPrefill {
     public String getTruckCode() { return truckCode; }
     public Form getForm() { return form; }
     public ShkDeliverySession getSession() { return session; }
+    public Meter getMeter() { return meter; }
+    public Double getLocalBaseline() { return localBaseline; }
+    public void setLocalBaseline(Double localBaseline) { this.localBaseline = localBaseline; }
 
     /** Bể đang hoạt động; rỗng khi server chưa có bản trả {@code Tanks}. */
     public List<ShkWarehouse.Tank> getTanks() {

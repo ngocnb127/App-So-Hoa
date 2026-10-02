@@ -353,6 +353,14 @@ public class ShkImportDialog {
         IO.execute(() -> {
             ShkImport.Result<ShkPrefill> r =
                     DataHelper.getBm2502Prefill(truckId, session.getDeliverySessionId(), truckFuelId());
+            if (r.ok()) {
+                // Phiếu trước có thể còn chờ đồng bộ: server chưa biết số đồng hồ của nó.
+                try {
+                    r.data.setLocalBaseline(DataHelper.previousTruckMeterEnd(truckId, model));
+                } catch (Exception ex) {
+                    Logger.appendLog("SHK", "Local baseline failed: " + ex.getMessage());
+                }
+            }
             MAIN.post(() -> {
                 if (!alive() || seq != requestSeq) return;
                 sessionList.setEnabled(true);
