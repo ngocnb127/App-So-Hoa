@@ -435,6 +435,78 @@ public class ReceiptModel extends BaseModel {
         }
     }
 
+    /**
+     * Những gì đã đổi giữa phiếu đã in ({@code printed}, đọc từ DB) và phiếu dựng lại từ dữ
+     * liệu mẻ hiện tại ({@code current}). Rỗng = in lại bản đã lưu vẫn đúng với giấy.
+     *
+     * <p>"Chỉ In lại phiếu" in nguyên JSON đã lưu lúc in lần đầu. Người dùng sửa tỉ trọng rồi
+     * bấm nút đó thì ra đúng tờ cũ — phản hồi thật từ hiện trường. Hàm này cho nút đó biết
+     * khi nào bản lưu đã cũ. So bằng {@code current} dựng qua {@link #createReceipt} chứ không
+     * so thẳng với mẻ, để hai bên đi qua cùng phép tính (hàng trả, lít/Kg dẫn xuất).
+     */
+    public static List<String> describeChangesSince(ReceiptModel printed, ReceiptModel current) {
+        List<String> changes = new ArrayList<>();
+        if (printed == null || current == null) return changes;
+
+        addTextChange(changes, "", "Số hiệu tàu bay",
+                printed.getAircraftCode(), current.getAircraftCode());
+        addTextChange(changes, "", "Chặng bay", printed.getRouteName(), current.getRouteName());
+
+        List<ReceiptItemModel> before = printed.getItems() == null
+                ? new ArrayList<>() : printed.getItems();
+        List<ReceiptItemModel> after = current.getItems() == null
+                ? new ArrayList<>() : current.getItems();
+
+        for (ReceiptItemModel old : before) {
+            ReceiptItemModel now = findItem(after, old.getRefuelItemId());
+            String who = "Xe " + trimToEmpty(old.getTruckNo()) + ": ";
+            if (now == null) {
+                changes.add(who + "mẻ không còn trong phiếu");
+                continue;
+            }
+            addNumberChange(changes, who, "tỉ trọng", "%.4f",
+                    old.getDensity(), now.getDensity(), 0.00005);
+            addNumberChange(changes, who, "nhiệt độ", "%.1f",
+                    old.getTemperature(), now.getTemperature(), 0.05);
+            addNumberChange(changes, who, "Gallon", "%.0f", old.getGallon(), now.getGallon(), 0.5);
+            addNumberChange(changes, who, "Lít", "%.0f", old.getVolume(), now.getVolume(), 0.5);
+            addNumberChange(changes, who, "Kg", "%.0f", old.getWeight(), now.getWeight(), 0.5);
+            addNumberChange(changes, who, "đồng hồ đầu", "%.0f",
+                    old.getStartNumber(), now.getStartNumber(), 0.5);
+            addNumberChange(changes, who, "đồng hồ cuối", "%.0f",
+                    old.getEndNumber(), now.getEndNumber(), 0.5);
+            addTextChange(changes, who, "số phiếu chất lượng",
+                    old.getQualityNo(), now.getQualityNo());
+        }
+        for (ReceiptItemModel now : after) {
+            if (findItem(before, now.getRefuelItemId()) == null)
+                changes.add("Xe " + trimToEmpty(now.getTruckNo()) + ": mẻ mới thêm vào phiếu");
+        }
+        return changes;
+    }
+
+    private static ReceiptItemModel findItem(List<ReceiptItemModel> items, String refuelItemId) {
+        for (ReceiptItemModel item : items)
+            if (refuelItemId != null && refuelItemId.equals(item.getRefuelItemId())) return item;
+        return null;
+    }
+
+    private static void addNumberChange(List<String> changes, String who, String label,
+                                        String format, double before, double after,
+                                        double tolerance) {
+        if (Math.abs(before - after) <= tolerance) return;
+        changes.add(who + label + " " + String.format(Locale.US, format, before)
+                + " → " + String.format(Locale.US, format, after));
+    }
+
+    private static void addTextChange(List<String> changes, String who, String label,
+                                      String before, String after) {
+        String b = trimToEmpty(before);
+        String a = trimToEmpty(after);
+        if (b.equalsIgnoreCase(a)) return;
+        changes.add(who + label + " " + b + " → " + a);
+    }
+
     public String createPrintText() {
 
 

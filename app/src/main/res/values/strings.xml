@@ -742,6 +742,9 @@
     <string name="change_airline_confirm">Bạn thực sự muốn đổi hãng bay?</string>
     <string name="change_charter_confirm">Bạn thực sự muốn thay đổi tên in hóa đơn?</string>
     <string name="re_print">Chỉ In lại phiếu</string>
+    <string name="reprint_stale_title">Dữ liệu đã sửa sau khi in</string>
+    <string name="reprint_stale_message">Phiếu đã lưu là bản in lần trước, in lại sẽ ra số liệu cũ. Những chỗ đã sửa:</string>
+    <string name="reprint_with_new_data">In theo số liệu mới</string>
     <string name="thermal_printer_type">Loại máy in nhiệt</string>
     <string name="device_type">Loại đồng hồ</string>
     <string name="max_flowrate">Lưu lượng tối đa</string>

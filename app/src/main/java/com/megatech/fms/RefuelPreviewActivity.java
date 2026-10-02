@@ -1245,7 +1245,7 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                     @Override
                     public void onClick(DialogInterface dialogInterface, int i) {
                         if (BuildConfig.THERMAL_PRINTER)
-                            reprintReceipt(resolveReceiptForReprint(printedItems));
+                            reprintReceiptIfUnchanged(printedItems);
                         dialogInterface.dismiss();
                     }
                 })
@@ -1294,6 +1294,54 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                 if (receiptUid != null && !receiptUid.isEmpty()) return receiptUid;
         }
         return null;
+    }
+
+    /**
+     * "Chỉ In lại phiếu" in nguyên bản đã lưu lúc in lần đầu. Nếu sau đó người dùng đã sửa mẻ
+     * (tỉ trọng, nhiệt độ, sản lượng…) thì bản lưu là tờ CŨ — phản hồi thật: sửa tỉ trọng, in
+     * lại vẫn ra tỉ trọng cũ. Khi đó không in bản cũ mà chỉ ra chỗ đổi và dẫn sang đường dựng
+     * lại phiếu từ dữ liệu mới, giữ số phiếu (y hệt nút "Sử dụng phiếu đã in").
+     */
+    private void reprintReceiptIfUnchanged(String[] printedItems) {
+        String receiptUniqueId = resolveReceiptForReprint(printedItems);
+        if (receiptUniqueId == null || receiptUniqueId.isEmpty()) {
+            reprintReceipt(receiptUniqueId);
+            return;
+        }
+        final String keepNumber = oldNumber;
+        ReceiptModel current;
+        try {
+            current = ReceiptModel.createReceipt(
+                    documentItemsCurrentFirst(), printedItems, false, keepNumber, false);
+        } catch (InvalidRefuelTimeException ex) {
+            // Dữ liệu hiện tại không dựng nổi phiếu thì đường "in số liệu mới" cũng sẽ chặn
+            // bằng đúng lỗi này — báo luôn, đừng lặng lẽ in tờ cũ.
+            showBusinessError(ex.getMessage());
+            return;
+        }
+        new Thread(() -> {
+            ReceiptModel printed = DataHelper.getReceipt(receiptUniqueId);
+            List<String> changes = ReceiptModel.describeChangesSince(printed, current);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (changes.isEmpty()) {
+                    reprintReceipt(receiptUniqueId);
+                    return;
+                }
+                Logger.appendLog("RECEIPT", "REPRINT_STALE uid=" + receiptUniqueId
+                        + " changes=" + changes);
+                StringBuilder message = new StringBuilder(
+                        getString(R.string.reprint_stale_message));
+                for (String change : changes) message.append("\n• ").append(change);
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.reprint_stale_title)
+                        .setMessage(message)
+                        .setPositiveButton(R.string.reprint_with_new_data, (d, w) ->
+                                showReceiptPreview(keepNumber, printedItems, false))
+                        .setNegativeButton(R.string.back, (d, w) -> d.dismiss())
+                        .show();
+            });
+        }, "Receipt-Reprint-Check").start();
     }
 
     private void reprintReceipt(String receiptUniqueId) {
