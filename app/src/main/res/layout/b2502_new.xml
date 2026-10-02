@@ -49,7 +49,12 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginStart="16dp"
-                android:text="@string/shk_import" />
+                android:background="@drawable/bg_shk_import_button"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="@string/shk_import"
+                android:textColor="#1A1A1A"
+                android:textStyle="bold" />
         </androidx.appcompat.widget.Toolbar>
 
         <TextView

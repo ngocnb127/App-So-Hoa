@@ -33,4 +33,7 @@
     <color name="rutTextPrimary">#1A1C1B</color>
     <color name="rutTextSecondary">#5F6368</color>
     <color name="rutBarEmpty">#D5D9D7</color>
+    <!-- Vàng SKYPEC: nút "Nhập từ Số hoá kho" -->
+    <color name="skypec_yellow">#FFC20E</color>
+    <color name="skypec_yellow_dark">#E0A100</color>
 </resources>

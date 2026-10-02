@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nút "Nhập từ Số hoá kho" trên BM 25.02: vàng SKYPEC, viền đậm để nổi giữa Trở lại và Lưu. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <corners android:radius="6dp" />
+            <solid android:color="#BDBDBD" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="6dp" />
+            <solid android:color="@color/skypec_yellow_dark" />
+            <stroke android:width="2dp" android:color="@color/skypec_yellow_dark" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="6dp" />
+            <solid android:color="@color/skypec_yellow" />
+            <stroke android:width="2dp" android:color="@color/skypec_yellow_dark" />
+        </shape>
+    </item>
+</selector>
