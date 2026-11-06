@@ -400,7 +400,10 @@
                 android:background="#efefef"
                 android:paddingTop="5dp"
                 android:paddingBottom="5dp"
-                android:visibility="visible">
+                android:visibility="gone">
+                <!-- Ẩn: "Số phiếu hút" gõ tay (ReturnInvoiceNumber) không liên quan số phiếu
+                     BM 75.01 — số đó lấy tự động từ số phiếu của mẻ hút. Trường dữ liệu vẫn giữ
+                     và vẫn đồng bộ lên server. -->
 
                 <TextView
 
