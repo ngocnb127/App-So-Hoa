@@ -338,8 +338,6 @@
     <string name="leave_time">Giờ rời đi</string>
     <string name="not_recorded_touch_to_set">Chưa ghi nhận — chạm để chọn</string>
     <string name="warn_leave_before_approach">Giờ rời đi đang SỚM HƠN giờ tiếp cận. Bạn vẫn muốn lưu?</string>
-    <string name="warn_fields_not_saved_title">Một số thông tin chưa được lưu</string>
-    <string name="warn_fields_not_saved">Do dữ liệu vừa thay đổi ở nơi khác, các thông tin sau CHƯA được lưu và cần nhập lại: %1$s</string>
     <string name="sign_empty">Chưa có chữ ký. Vui lòng ký trước khi lưu.</string>
     <string name="sign_save_failed">Không lưu được chữ ký. Vui lòng ký lại.</string>
     <string name="warn_exit_with_signature">Chữ ký chưa được xuất ra phiếu. Thoát bây giờ sẽ mất chữ ký vừa ký.</string>

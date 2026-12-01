@@ -1513,13 +1513,78 @@ public class HttpClient {
 
         return null;
     }
+    /** Kết quả hỏi server một uid đã có bản ghi hay chưa. */
+    public static final class RefuelLookup {
+        public enum Outcome { FOUND, NOT_FOUND, UNKNOWN }
+
+        public final Outcome outcome;
+        public final RefuelItemData item;
+        public final int responseCode;
+
+        public RefuelLookup(Outcome outcome, RefuelItemData item, int responseCode) {
+            this.outcome = outcome;
+            this.item = item;
+            this.responseCode = responseCode;
+        }
+    }
+
+    /**
+     * Như {@link #getRefuelItem(String)} nhưng phân biệt "server chưa có" (404, 204, hoặc 200
+     * thân rỗng/null) với "không biết" (mất mạng, timeout, 5xx, thân không đọc được, hoặc
+     * bản trả về mang uid khác). Dùng trước khi POST một row {@code Id = 0}: chỉ "chưa có"
+     * mới được phép gửi Id = 0.
+     *
+     * <p>Đi qua {@link #getRefuelItem(String)} (mã HTTP ghi vào thread-local, cùng kiểu
+     * {@link #postRefuelWithStatus}) để client giả trong test chỉ cần override một hàm.
+     */
+    public RefuelLookup lookupRefuelByUid(String uniqueId) {
+        if (uniqueId == null || uniqueId.trim().isEmpty())
+            return new RefuelLookup(RefuelLookup.Outcome.UNKNOWN, null, 0);
+        LAST_REFUEL_GET_STATUS.remove();
+        RefuelItemData item;
+        try {
+            item = getRefuelItem(uniqueId);
+        } catch (RuntimeException ex) {
+            LAST_REFUEL_GET_STATUS.remove();
+            return new RefuelLookup(RefuelLookup.Outcome.UNKNOWN, null, 0);
+        }
+        Integer noted = LAST_REFUEL_GET_STATUS.get();
+        LAST_REFUEL_GET_STATUS.remove();
+        int code = noted == null ? 0 : noted;
+        if (item != null) {
+            if (!uniqueId.equals(item.getUniqueId()))
+                return new RefuelLookup(RefuelLookup.Outcome.UNKNOWN, null, code);
+            return new RefuelLookup(RefuelLookup.Outcome.FOUND, item, code);
+        }
+        // noted == null: client không đi qua HTTP thật (client giả trong test) và trả null,
+        // tức là "không có".
+        if (noted == null || code == HTTP_NOT_FOUND_MARKER)
+            return new RefuelLookup(RefuelLookup.Outcome.NOT_FOUND, null, code);
+        return new RefuelLookup(RefuelLookup.Outcome.UNKNOWN, null, code);
+    }
+
+    /** Mã nội bộ: 404/204 hoặc 200 thân rỗng, tức server trả lời "không có". */
+    private static final int HTTP_NOT_FOUND_MARKER = -404;
+    private static final ThreadLocal<Integer> LAST_REFUEL_GET_STATUS = new ThreadLocal<>();
+
     public RefuelItemData getRefuelItem(String uniqueId) {
         String url = API_BASE_URL + "api/refuels/?uniqueId=";
         try {
             url = url + uniqueId;
             HttpResponse response = sendGET(url);
-            if (response.getResponseCode() == HttpURLConnection.HTTP_OK) {
+            int code = response.getResponseCode();
+            LAST_REFUEL_GET_STATUS.set(code);
+            if (code == HttpURLConnection.HTTP_NOT_FOUND
+                    || code == HttpURLConnection.HTTP_NO_CONTENT) {
+                LAST_REFUEL_GET_STATUS.set(HTTP_NOT_FOUND_MARKER);
+                return null;
+            }
+            if (code == HttpURLConnection.HTTP_OK) {
                 String data = response.getData();
+                if (data == null || data.trim().isEmpty() || "null".equals(data.trim())) {
+                    LAST_REFUEL_GET_STATUS.set(HTTP_NOT_FOUND_MARKER);
+                    return null;
+                }
                 try {
                     return parseRefuelItemResponse(data);
                 } catch (Exception e) {
@@ -1529,7 +1594,8 @@ public class HttpClient {
             }
 
         } catch (Exception e) {
-
+            // Mất mạng/timeout: đánh dấu "không biết", khác với "không có".
+            LAST_REFUEL_GET_STATUS.set(0);
         }
         return null;
     }

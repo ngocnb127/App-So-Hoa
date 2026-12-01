@@ -1071,6 +1071,42 @@ public final class RefuelSyncGuard {
      * làm việc này là đổi luôn những khoá mà model có giá trị mặc định khác JSON đang lưu —
      * lỗi đã đo được với {@code null → 0.0}.
      */
+    /**
+     * Nhận ĐÚNG Id server cấp cho một row chưa có Id, kể cả khi response không phải ACK.
+     *
+     * <p>Response 200 mang Id là bằng chứng server ĐÃ có bản ghi cho uid này. Bỏ Id đi thì
+     * lần gửi lại vẫn mang {@code Id = 0} và server cũ tạo thêm một dòng: đó là dòng thứ 3
+     * và thứ 4 của sự cố CV5781 ngày 30-11-2026. Chỉ nhận định danh: không đụng payload
+     * nghiệp vụ, ServerRevision, ClientSeq hay cờ dirty, nên row vẫn chờ gửi lại như cũ.
+     *
+     * @return true nếu đã gán Id.
+     */
+    public static boolean adoptServerIdOnly(RefuelItem localItem, RefuelItemData serverData) {
+        if (localItem == null || serverData == null) return false;
+        if (localItem.getId() > 0) return false;
+        int serverId = serverData.getId() == null ? 0 : serverData.getId();
+        if (serverId <= 0) return false;
+        if (isBlank(localItem.getUniqueId())
+                || !localItem.getUniqueId().equals(serverData.getUniqueId()))
+            return false;
+
+        localItem.setId(serverId);
+        localItem.setJsonData(overlayId(localItem.getJsonData(), serverId));
+        return true;
+    }
+
+    private static String overlayId(String json, int id) {
+        if (isBlank(json)) return json;
+        try {
+            com.google.gson.JsonObject obj =
+                    com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            obj.addProperty("Id", id);
+            return obj.toString();
+        } catch (RuntimeException ex) {
+            return json;
+        }
+    }
+
     private static String overlayMetadata(String json, int id, String uniqueId,
                                           long clientSeq, int serverRevision,
                                           java.util.Date dateUpdated) {

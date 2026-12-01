@@ -98,7 +98,10 @@ public final class RefuelFieldPatch {
                 // cố ý để ngoài, xem ghi chú đầu khối.
                 "AirlineId", "Currency", "ProductName", "Unit",
                 // chọn mẫu hoá đơn — setInvoiceForm()
-                "InvoiceFormId", "FormNo", "PCode", "PName", "PrintTemplate", "Sign"}),
+                "InvoiceFormId", "FormNo", "PCode", "PName", "PrintTemplate", "Sign",
+                // hộp thoại kiểm tra thiết bị BM 25.08 và chọn sản phẩm. Đều là số vô hướng,
+                // có mặt trong jsonData của Room nên không sinh "khác nền" giả.
+                "BM2508Result", "ProductId"}, true),
 
         /**
          * Đúng tập trường các hộp thoại của {@code RefuelDetailActivity} cho phép nhập.
@@ -116,8 +119,23 @@ public final class RefuelFieldPatch {
 
         private final String[] keys;
 
+        /**
+         * Người dùng sửa CHỦ ĐỘNG thì giá trị của họ thắng: trường cả hai phía cùng đổi không
+         * chặn mà lấy giá trị người dùng. Chỉ còn chặn theo NT2 — xem {@link #apply}.
+         *
+         * <p>Chủ dự án chốt ngày 2026-10-29 cho màn xem trước: "sửa để áp dụng luôn, không
+         * chặn nữa". Chuyến test một mình vẫn bị chặn vì chính máy (in phiếu, đồng bộ nền)
+         * vừa dịch baseline.
+         */
+        private final boolean userWins;
+
         Scope(String[] keys) {
+            this(keys, false);
+        }
+
+        Scope(String[] keys, boolean userWins) {
             this.keys = keys;
+            this.userWins = userWins;
         }
     }
 
@@ -213,7 +231,18 @@ public final class RefuelFieldPatch {
         boolean anotherWriterMoved = latestClientSeq != baseClientSeq;
 
         // (1) Mẻ đã được chốt bằng một bộ số khác ⇒ dừng hẳn.
-        if (anotherWriterMoved && isDone(latest) && differsOnAny(base, latest, FINAL_KEYS)
+        // userWins: chỉ đắp trường người dùng đổi, nên số chốt cũ không thể kéo lùi row. Chỉ
+        // còn chặn khi người dùng sửa CHÍNH số chốt, và:
+        //  - NT2: bản CHƯA Done không được sửa số chốt của bản đã Done; hoặc
+        //  - màn khác (đồng hồ, xác nhận) vừa chốt mẻ bằng bộ số khác — người dùng đang gõ
+        //    trên số cũ, đè lên là mất số đo thật mà họ không hề thấy.
+        if (scope.userWins) {
+            boolean userChangedFinal = differsOnAny(base, mine, FINAL_KEYS);
+            boolean refinalized = anotherWriterMoved && differsOnAny(base, latest, FINAL_KEYS)
+                    && differsOnAny(mine, latest, FINAL_KEYS);
+            if (userChangedFinal && isDone(latest) && (!isDone(mine) || refinalized))
+                return new Result(null, new ArrayList<>(), true);
+        } else if (anotherWriterMoved && isDone(latest) && differsOnAny(base, latest, FINAL_KEYS)
                 && differsOnAny(mine, latest, FINAL_KEYS))
             return new Result(null, new ArrayList<>(), true);
 
@@ -234,7 +263,7 @@ public final class RefuelFieldPatch {
                     && RefuelFieldOwnership.of(key) == RefuelFieldOwnership.Ownership.CLIENT)
                 rowChanged = false;
 
-            if (userChanged && rowChanged
+            if (userChanged && rowChanged && !scope.userWins
                     && !RefuelValues.equal(key, mine.get(key), latest.get(key)))
                 conflicts.add(key);
             else if (userChanged)
@@ -313,6 +342,11 @@ public final class RefuelFieldPatch {
 
             for (String key : keys) {
                 if (inScope.contains(key)) continue;
+                // Cờ máy (IsLocalModified, ClientSeq...) và khoá chỉ server biết (FlightType,
+                // AirlineType, TechLog...) không có ô nào để người dùng sửa — kể ra là báo nhầm.
+                RefuelFieldOwnership.Ownership ownership = RefuelFieldOwnership.of(key);
+                if (ownership == RefuelFieldOwnership.Ownership.LOCAL_ONLY) continue;
+                if (ownership == null && !mine.has(key)) continue;
                 com.google.gson.JsonElement a = base.get(key);
                 com.google.gson.JsonElement b = mine.get(key);
                 // Object/array lồng nhau: bỏ qua, xem javadoc.

@@ -195,6 +195,7 @@ public class DataHelper {
         PostConflictPolicy.shared().clearAll();
         lastConflictSignature.clear();
         inFlightRefuelKeys.clear();
+        idLookupUnknownStreak.clear();
         latestRefuelReads.clear();
         latestAppliedRefuelReads.clear();
         refuelReadGeneration.set(0);
@@ -347,6 +348,9 @@ public class DataHelper {
 
         List<RefuelItemData> snapshots = serverCurrent.getOthers();
         if (snapshots == null) snapshots = Collections.emptyList();
+        // Cùng nguồn dữ liệu với refuels/modified: server từng có nhiều dòng cùng uid (sự cố
+        // CV5781 01-12-2026). Chỉ gộp bản trùng uid; mọi kiểm tra chặt bên dưới giữ nguyên.
+        snapshots = dedupeByUid(source, snapshots);
 
         Set<String> seenUids = new HashSet<>();
         List<String> snapshotUids = new ArrayList<>();
@@ -1029,6 +1033,86 @@ public class DataHelper {
      * <p>Mẻ của chính xe này đi nguyên đường {@link #patchRefuel} cũ.
      */
     public static PatchResult patchRefuelDocument(String uniqueId, RefuelPatch patch) {
+        return patchForeignWhitelisted(uniqueId, patch, DOCUMENT_KEYS,
+                "DOCUMENT_PATCH", "NON_DOCUMENT_FIELD", "FOREIGN_NON_DOCUMENT_FIELD");
+    }
+
+    /**
+     * Ghi nhóm trường CHUYẾN BAY ({@link FlightHeaderFields#KEYS}: số hiệu, loại tàu, bãi đỗ,
+     * chặng, loại chuyến, hãng bay và giá/VAT/mẫu in kéo theo), CHO PHÉP cả mẻ của xe khác.
+     *
+     * <p>Chủ dự án chốt 2026-11-25: sửa các trường này trên một xe thì tự áp cho các xe còn
+     * lại của chuyến — sự cố DV5331 in ra UP-3739 vì mẻ xe kia không được sửa theo.
+     *
+     * <p>Cùng hai điều kiện không nới như {@link #patchRefuelDocument}: chỉ khoá trong nhóm
+     * được đổi (số liệu đồng hồ, giờ, nhiệt độ, tỉ trọng bị từ chối nguyên vẹn), và với mẻ xe
+     * khác thì SERVER NHẬN TRƯỚC rồi mới ghi Room.
+     */
+    public static PatchResult patchRefuelFlightHeader(String uniqueId, RefuelPatch patch) {
+        if (uniqueId == null || uniqueId.isEmpty() || patch == null)
+            return PatchResult.failed("INVALID_ARGUMENT", null);
+
+        RefuelItemData local;
+        synchronized (REFUEL_WRITE_LOCK) {
+            RefuelItem localItem = requireRepository().getRefuel(uniqueId);
+            if (localItem == null) return PatchResult.failed("NOT_FOUND", null);
+            TruckOwnership ownership = classifyStoredTruck(localItem,
+                    currentTruckNoSafe(), currentTruckIdSafe());
+            if (!localItem.isRemoteReplica() && ownership != TruckOwnership.FOREIGN)
+                return patchRefuel(uniqueId, patch);
+            local = localItem.toRefuelItemData();
+        }
+
+        // Server KHÔNG chặn POST đè (log SKP-20-734 ngày 25/11: 217 POST đều SUCCESS, kể cả
+        // POST mẻ xe khác). Replica trong máy có thể đã cũ — đẩy nguyên replica lên sẽ xoá
+        // sửa đổi mới hơn của xe kia, hoặc sửa một mẻ họ VỪA xuất hoá đơn. Nên lấy bản mới
+        // nhất từ server làm nền và xét lại luật "chưa xuất hoá đơn, đã Done" trên CHÍNH bản đó.
+        RefuelItemData server;
+        try {
+            server = requireHttpClient().getRefuelItem(uniqueId);
+        } catch (Throwable ex) {
+            Logger.appendLog("DTH", "FLIGHT_HEADER_PATCH lỗi tải bản server: " + ex);
+            server = null;
+        }
+        if (server == null || !uniqueId.equals(server.getUniqueId())) {
+            Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                    "event=FLIGHT_HEADER_PATCH_REJECTED uid=%s reason=REMOTE_FETCH_FAILED"
+                            + " thread=%s", uniqueId, Thread.currentThread().getName()));
+            return PatchResult.failed("REMOTE_FETCH_FAILED", local);
+        }
+        String serverInvoice = server.getInvoiceNumber();
+        if (server.isExported() || (serverInvoice != null && !serverInvoice.trim().isEmpty())) {
+            Logger.appendLog("DTH", "FLIGHT_HEADER_PATCH bỏ qua uid=" + uniqueId
+                    + ": server báo đã xuất hoá đơn " + serverInvoice);
+            return PatchResult.failed("DOCUMENT_ISSUED", local);
+        }
+        if (server.getStatus() != REFUEL_ITEM_STATUS.DONE) {
+            Logger.appendLog("DTH", "FLIGHT_HEADER_PATCH bỏ qua uid=" + uniqueId
+                    + ": server báo mẻ chưa Done (" + server.getStatus() + ")");
+            return PatchResult.failed("NOT_DONE", local);
+        }
+
+        return patchForeignWhitelisted(uniqueId, patch, FlightHeaderFields.KEYS,
+                "FLIGHT_HEADER_PATCH", "NON_FLIGHT_FIELD", "FOREIGN_NON_FLIGHT_FIELD", server);
+    }
+
+    private static PatchResult patchForeignWhitelisted(String uniqueId, RefuelPatch patch,
+                                                       java.util.Set<String> allowedKeys,
+                                                       String tag, String outsideReason,
+                                                       String outsideResult) {
+        return patchForeignWhitelisted(uniqueId, patch, allowedKeys, tag, outsideReason,
+                outsideResult, null);
+    }
+
+    /**
+     * @param serverBase bản vừa tải từ server làm nền cho patch; {@code null} thì dùng replica
+     *                   trong máy (đường chứng từ cũ).
+     */
+    private static PatchResult patchForeignWhitelisted(String uniqueId, RefuelPatch patch,
+                                                       java.util.Set<String> allowedKeys,
+                                                       String tag, String outsideReason,
+                                                       String outsideResult,
+                                                       RefuelItemData serverBase) {
         if (uniqueId == null || uniqueId.isEmpty() || patch == null)
             return PatchResult.failed("INVALID_ARGUMENT", null);
 
@@ -1045,26 +1129,27 @@ public class DataHelper {
             // Mẻ của xe này: không có gì phải nới, đi đúng đường cũ.
             if (!foreign) return patchRefuel(uniqueId, patch);
 
-            before = localItem.toRefuelItemData();
-            patched = localItem.toRefuelItemData();
+            before = serverBase != null ? serverBase.deepCopyRaw() : localItem.toRefuelItemData();
+            patched = serverBase != null ? serverBase.deepCopyRaw() : localItem.toRefuelItemData();
             patch.apply(patched);
 
             String finalDiff = RefuelSyncGuard.describeFinalValueDiff(before, patched);
             if (finalDiff != null) {
                 Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
-                        "event=DOCUMENT_PATCH_REJECTED uid=%s reason=FINAL_VALUES_TOUCHED"
+                        "event=%s_REJECTED uid=%s reason=FINAL_VALUES_TOUCHED"
                                 + " diff=%s thread=%s",
-                        uniqueId, finalDiff, Thread.currentThread().getName()));
+                        tag, uniqueId, finalDiff, Thread.currentThread().getName()));
                 return PatchResult.failed("FINAL_VALUES_TOUCHED", before);
             }
 
-            java.util.List<String> outside = keysOutsideDocumentScope(before, patched);
+            java.util.List<String> outside = keysOutsideScope(before, patched, allowedKeys);
             if (!outside.isEmpty()) {
                 Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
-                        "event=DOCUMENT_PATCH_REJECTED uid=%s reason=NON_DOCUMENT_FIELD"
+                        "event=%s_REJECTED uid=%s reason=%s"
                                 + " keys=%s thread=%s",
-                        uniqueId, outside, Thread.currentThread().getName()));
-                return PatchResult.failed("FOREIGN_NON_DOCUMENT_FIELD", before);
+                        tag, uniqueId, outsideReason, outside,
+                        Thread.currentThread().getName()));
+                return PatchResult.failed(outsideResult, before);
             }
 
             // Không có gì đổi: không làm phiền server, cũng không đánh dấu gì thêm.
@@ -1074,23 +1159,33 @@ public class DataHelper {
 
         // NGOÀI khoá ghi: gọi HTTP. Giữ khoá qua một request mạng sẽ đóng băng mọi đường ghi
         // mẻ khác trong lúc chờ.
-        Logger.appendLog("DTH", "DOCUMENT_PATCH_FOREIGN uid=" + uniqueId
+        Logger.appendLog("DTH", tag + "_FOREIGN uid=" + uniqueId
                 + " receipt=" + patched.getReceiptNumber()
-                + " invoice=" + patched.getInvoiceNumber());
+                + " invoice=" + patched.getInvoiceNumber()
+                + " aircraft=" + patched.getAircraftCode());
 
+        // Cùng khoá "một uid một request" với POST trực tiếp và sync nền: đường này từng là
+        // đường duy nhất gửi phiếu mà không giành quyền gửi.
+        if (!tryBeginRefuelPost(uniqueId)) {
+            Logger.appendLog("DTH", tag + "_FOREIGN hoãn: đang có request khác của uid="
+                    + uniqueId);
+            return PatchResult.failed("POST_IN_FLIGHT", before);
+        }
         RefuelItemData response;
         try {
             response = requireHttpClient().postRefuel(patched);
         } catch (Throwable ex) {
-            Logger.appendLog("DTH", "DOCUMENT_PATCH_FOREIGN lỗi gửi: " + ex);
+            Logger.appendLog("DTH", tag + "_FOREIGN lỗi gửi: " + ex);
             response = null;
+        } finally {
+            endRefuelPost(uniqueId);
         }
 
         if (response == null || response.getUniqueId() == null
                 || !response.getUniqueId().equals(uniqueId)) {
             Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
-                    "event=DOCUMENT_PATCH_REMOTE_REJECTED uid=%s responseUid=%s thread=%s",
-                    uniqueId, response == null ? "null" : response.getUniqueId(),
+                    "event=%s_REMOTE_REJECTED uid=%s responseUid=%s thread=%s",
+                    tag, uniqueId, response == null ? "null" : response.getUniqueId(),
                     Thread.currentThread().getName()));
             return PatchResult.failed("REMOTE_PUSH_FAILED", before);
         }
@@ -1103,11 +1198,12 @@ public class DataHelper {
             RefuelItemData latest = stored.toRefuelItemData();
             patch.apply(latest);
             if (RefuelSyncGuard.describeFinalValueDiff(stored.toRefuelItemData(), latest) != null
-                    || !keysOutsideDocumentScope(stored.toRefuelItemData(), latest).isEmpty()) {
-                // Row đã đổi tới mức patch không còn nằm gọn trong nhóm chứng từ. Server đã
+                    || !keysOutsideScope(stored.toRefuelItemData(), latest, allowedKeys)
+                    .isEmpty()) {
+                // Row đã đổi tới mức patch không còn nằm gọn trong nhóm được phép. Server đã
                 // nhận rồi, nên đây không phải lỗi ghi — chỉ là bản trong máy sẽ theo lượt
                 // pull kế tiếp.
-                Logger.appendLog("DTH", "DOCUMENT_PATCH_FOREIGN row đã đổi, để pull đồng bộ"
+                Logger.appendLog("DTH", tag + "_FOREIGN row đã đổi, để pull đồng bộ"
                         + " uid=" + uniqueId);
                 return PatchResult.applied(stored.toRefuelItemData());
             }
@@ -1121,9 +1217,9 @@ public class DataHelper {
         }
     }
 
-    /** Các khoá bị patch đổi mà KHÔNG thuộc nhóm chứng từ. Rỗng nghĩa là patch hợp lệ. */
-    private static java.util.List<String> keysOutsideDocumentScope(
-            RefuelItemData before, RefuelItemData after) {
+    /** Các khoá bị patch đổi mà KHÔNG thuộc {@code allowedKeys}. Rỗng nghĩa là patch hợp lệ. */
+    private static java.util.List<String> keysOutsideScope(
+            RefuelItemData before, RefuelItemData after, java.util.Set<String> allowedKeys) {
         java.util.List<String> outside = new java.util.ArrayList<>();
         try {
             com.google.gson.JsonObject from =
@@ -1134,7 +1230,7 @@ public class DataHelper {
             java.util.Set<String> keys = new java.util.HashSet<>(from.keySet());
             keys.addAll(to.keySet());
             for (String key : keys) {
-                if (DOCUMENT_KEYS.contains(key)) continue;
+                if (allowedKeys.contains(key)) continue;
                 if (!RefuelValues.equal(key, from.get(key), to.get(key))) outside.add(key);
             }
         } catch (RuntimeException ex) {
@@ -1599,36 +1695,14 @@ public class DataHelper {
     static boolean applyModifiedRefuelBatch(
             List<RefuelItemData> remoteList, int readGeneration) {
         if (remoteList == null) return false;
-        Set<String> responseUids = new HashSet<>();
-        Set<Integer> responseIds = new HashSet<>();
-        for (RefuelItemData model : remoteList) {
-            if (model == null) {
-                Logger.appendLog("SYNC", "REMOTE_PULL INVALID_BATCH: item null");
-                return false;
-            }
-            String uid = model.getUniqueId();
-            if (!model.isDeleted() && (uid == null || uid.trim().isEmpty())) {
-                Logger.appendLog("SYNC", "REMOTE_PULL INVALID_BATCH: thiếu UniqueId");
-                return false;
-            }
-            if (uid != null && !uid.trim().isEmpty() && !responseUids.add(uid)) {
-                Logger.appendLog("SYNC", "REMOTE_PULL INVALID_BATCH: trùng uid=" + uid);
-                return false;
-            }
-            if (model.getId() > 0 && !responseIds.add(model.getId())) {
-                Logger.appendLog("SYNC", "REMOTE_PULL INVALID_BATCH: trùng id="
-                        + model.getId());
-                return false;
-            }
-            if (model.isDeleted() && (uid == null || uid.trim().isEmpty())
-                    && model.getId() <= 0) {
-                Logger.appendLog("SYNC", "REMOTE_PULL INVALID_BATCH: tombstone thiếu id");
-                return false;
-            }
-        }
+        // Dữ liệu xấu chỉ được làm hỏng CHÍNH bản ghi đó. Trước đây một uid trùng làm bỏ cả
+        // lô: ngày 01-12-2026 bốn dòng trùng uid của CV5781 (xe SKP-20-006) làm mọi tablet
+        // sân bay 133 trống kế hoạch, và cursor đứng yên nên lượt sau gặp lại đúng lỗi đó.
+        // Bản bị loại ở đây là lỗi dữ liệu server, tải lại cũng không khác: không giữ cursor.
+        List<RefuelItemData> usable = sanitizeModifiedRefuelBatch(remoteList);
         boolean complete = true;
         beginPullLogBatch();
-        for (RefuelItemData model : remoteList) {
+        for (RefuelItemData model : usable) {
             boolean accepted = model != null && (model.isDeleted()
                     ? applyRemotePullDeletion(model, readGeneration)
                     : applyRemotePullItem(model, readGeneration));
@@ -1636,6 +1710,144 @@ public class DataHelper {
         }
         endPullLogBatch("REMOTE_PULL");
         return complete;
+    }
+
+    /**
+     * Lọc response {@code refuels/modified} trước khi áp dụng.
+     *
+     * <ul>
+     *   <li>Item null, hoặc item còn sống mà thiếu UniqueId: bỏ.</li>
+     *   <li>Tombstone không có cả uid lẫn Id: bỏ.</li>
+     *   <li>Nhiều bản cùng uid: giữ MỘT bản theo thứ tự chưa xoá → ServerRevision →
+     *       DateUpdated → Id (thứ tự server dùng khi dọn ngày 01-12-2026).</li>
+     *   <li>Cùng Id nhưng khác uid: không biết bản nào đúng, bỏ cả nhóm.</li>
+     * </ul>
+     * Mọi lần bỏ đều ghi anomaly kèm danh sách Id để đối soát với server.
+     */
+    @androidx.annotation.VisibleForTesting
+    static List<RefuelItemData> sanitizeModifiedRefuelBatch(List<RefuelItemData> remoteList) {
+        List<RefuelItemData> result = new ArrayList<>();
+        if (remoteList == null) return result;
+
+        java.util.LinkedHashMap<String, List<RefuelItemData>> byUid =
+                new java.util.LinkedHashMap<>();
+        List<RefuelItemData> noUidTombstones = new ArrayList<>();
+        for (RefuelItemData model : remoteList) {
+            if (model == null) {
+                Logger.appendRefuelAnomaly("event=REMOTE_PULL_SKIP reason=NULL_ITEM");
+                continue;
+            }
+            String uid = model.getUniqueId();
+            boolean blankUid = uid == null || uid.trim().isEmpty();
+            if (blankUid) {
+                if (model.isDeleted() && idOf(model) > 0) {
+                    noUidTombstones.add(model);
+                } else {
+                    Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                            "event=REMOTE_PULL_SKIP reason=MISSING_UID id=%d deleted=%s",
+                            idOf(model), model.isDeleted()));
+                }
+                continue;
+            }
+            List<RefuelItemData> group = byUid.get(uid);
+            if (group == null) {
+                group = new ArrayList<>();
+                byUid.put(uid, group);
+            }
+            group.add(model);
+        }
+
+        List<RefuelItemData> picked = new ArrayList<>();
+        for (java.util.Map.Entry<String, List<RefuelItemData>> entry : byUid.entrySet()) {
+            List<RefuelItemData> group = entry.getValue();
+            RefuelItemData best = group.get(0);
+            for (int i = 1; i < group.size(); i++)
+                if (comparePullCandidates(group.get(i), best) > 0) best = group.get(i);
+            if (group.size() > 1) {
+                StringBuilder ids = new StringBuilder();
+                for (RefuelItemData m : group) {
+                    if (ids.length() > 0) ids.append(',');
+                    ids.append(idOf(m));
+                }
+                Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                        "event=REMOTE_PULL_DUP_UID uid=%s ids=[%s] kept=%d",
+                        entry.getKey(), ids, idOf(best)));
+            }
+            picked.add(best);
+        }
+        picked.addAll(noUidTombstones);
+
+        java.util.Map<Integer, Set<String>> uidsById = new java.util.HashMap<>();
+        for (RefuelItemData m : picked) {
+            if (idOf(m) <= 0) continue;
+            Set<String> uids = uidsById.get(idOf(m));
+            if (uids == null) {
+                uids = new HashSet<>();
+                uidsById.put(idOf(m), uids);
+            }
+            uids.add(m.getUniqueId() == null ? "" : m.getUniqueId());
+        }
+        for (RefuelItemData m : picked) {
+            Set<String> uids = idOf(m) > 0 ? uidsById.get(idOf(m)) : null;
+            if (uids != null && uids.size() > 1) {
+                Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                        "event=REMOTE_PULL_SKIP reason=DUP_ID id=%d uid=%s",
+                        idOf(m), m.getUniqueId()));
+                continue;
+            }
+            result.add(m);
+        }
+        return result;
+    }
+
+    /**
+     * Gộp các bản cùng uid về một bản (luật như {@link #sanitizeModifiedRefuelBatch}). Item
+     * null hay thiếu uid để nguyên cho bên gọi tự quyết.
+     */
+    private static List<RefuelItemData> dedupeByUid(String source, List<RefuelItemData> list) {
+        java.util.LinkedHashMap<String, RefuelItemData> best = new java.util.LinkedHashMap<>();
+        List<RefuelItemData> result = new ArrayList<>();
+        boolean dup = false;
+        for (RefuelItemData m : list) {
+            String uid = m == null ? null : m.getUniqueId();
+            if (uid == null || uid.trim().isEmpty()) {
+                result.add(m);
+                continue;
+            }
+            RefuelItemData kept = best.get(uid);
+            if (kept == null) {
+                best.put(uid, m);
+                result.add(m);
+            } else {
+                dup = true;
+                RefuelItemData winner = comparePullCandidates(m, kept) > 0 ? m : kept;
+                Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                        "event=%s_OTHERS_DUP_UID uid=%s ids=[%d,%d] kept=%d",
+                        source, uid, idOf(kept), idOf(m), idOf(winner)));
+                if (winner != kept) {
+                    for (int i = 0; i < result.size(); i++)
+                        if (result.get(i) == kept) result.set(i, winner);
+                    best.put(uid, winner);
+                }
+            }
+        }
+        return dup ? result : list;
+    }
+
+    /** &gt; 0 nếu {@code a} nên được giữ thay cho {@code b}. */
+    private static int comparePullCandidates(RefuelItemData a, RefuelItemData b) {
+        if (a.isDeleted() != b.isDeleted()) return a.isDeleted() ? -1 : 1;
+        int c = Integer.compare(a.getServerRevision(), b.getServerRevision());
+        if (c != 0) return c;
+        long da = a.getDateUpdated() == null ? Long.MIN_VALUE : a.getDateUpdated().getTime();
+        long dbu = b.getDateUpdated() == null ? Long.MIN_VALUE : b.getDateUpdated().getTime();
+        c = Long.compare(da, dbu);
+        if (c != 0) return c;
+        return Integer.compare(idOf(a), idOf(b));
+    }
+
+    private static int idOf(RefuelItemData m) {
+        return m == null || m.getId() == null ? 0 : m.getId();
     }
 
     private static boolean applyRemotePullItem(
@@ -1756,9 +1968,26 @@ public class DataHelper {
             }
             if (tombstone.getUniqueId() != null && uid != null
                     && !tombstone.getUniqueId().equals(uid)) {
-                Logger.appendLog("SYNC", "REMOTE_PULL DELETE_UID_MISMATCH id="
-                        + tombstone.getId());
-                return false;
+                // Server dọn bản trùng bằng cách xoá mềm VÀ đổi uid (01-12-2026), nên
+                // tombstone chỉ còn khớp row trên máy theo Id. Chỉ xoá khi row là replica
+                // của xe khác và sạch: mẻ của chính xe này hoặc row còn thay đổi chưa gửi thì
+                // giữ lại để đối soát. Đằng nào cũng không giữ cursor, vì tải lại vẫn ra đúng
+                // tombstone này.
+                boolean removable = stored.isRemoteReplica() && !stored.isLocalModified();
+                if (removable && requireRepository().removeRemoteDeletedRefuel(stored)) {
+                    Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                            "event=REMOTE_PULL_DELETE_BY_ID id=%d oldUid=%s newUid=%s",
+                            tombstone.getId(), uid, tombstone.getUniqueId()));
+                } else {
+                    Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                            "event=REMOTE_PULL_DELETE_UID_MISMATCH_KEPT id=%d oldUid=%s"
+                                    + " newUid=%s replica=%s dirty=%s",
+                            tombstone.getId(), uid, tombstone.getUniqueId(),
+                            stored.isRemoteReplica(), stored.isLocalModified()));
+                }
+                markRefuelReadApplied(readGeneration,
+                        Collections.singletonList(tombstone.getUniqueId()));
+                return true;
             }
             if (uid != null && !canApplyRefuelRead(readGeneration, uid)) return false;
 
@@ -2468,6 +2697,79 @@ public class DataHelper {
         return null;
     }
 
+    /** Số lượt liên tiếp không hỏi được server theo uid, tính riêng từng uid. */
+    private static final java.util.Map<String, Integer> idLookupUnknownStreak =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Hỏi không được quá số lượt này thì gửi Id = 0 như cũ, để chuyến mới không kẹt mãi. */
+    static final int ID_LOOKUP_MAX_UNKNOWN = 3;
+
+    /**
+     * Trước khi POST một row {@code Id = 0}: hỏi server uid này đã có bản ghi chưa.
+     *
+     * <p>Phản hồi server ngày 01-12-2026 về sự cố CV5781: các lần gửi lại mang Id = 0 sau khi
+     * server đã ghi làm server cũ tạo thêm dòng. Có rồi thì nhận Id (chỉ định danh, không nhận
+     * số liệu) và POST bằng Id đó. Chưa có thì mới gửi Id = 0. Không biết (mất mạng, 5xx) thì
+     * hoãn, trừ khi đã hoãn {@link #ID_LOOKUP_MAX_UNKNOWN} lượt.
+     *
+     * <p>Gọi NGOÀI {@code REFUEL_WRITE_LOCK}.
+     *
+     * @return true nếu được POST ngay; false nếu phải hoãn.
+     */
+    private static boolean resolveServerIdBeforeIdZeroPost(String source, String uid) {
+        if (uid == null || uid.trim().isEmpty()) return true;
+        HttpClient.RefuelLookup lookup = requireHttpClient().lookupRefuelByUid(uid);
+        HttpClient.RefuelLookup.Outcome outcome = lookup == null
+                ? HttpClient.RefuelLookup.Outcome.UNKNOWN : lookup.outcome;
+
+        if (outcome == HttpClient.RefuelLookup.Outcome.FOUND) {
+            TruckOwnership owner = classifyTruck(
+                    lookup.item, currentTruckNoSafe(), currentTruckIdSafe());
+            if (owner != TruckOwnership.CURRENT) {
+                Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                        "event=REFUEL_ID_LOOKUP_FOREIGN source=%s uid=%s id=%d truck=%s",
+                        source, uid, idOf(lookup.item), lookup.item.getTruckNo()));
+                return false;
+            }
+            idLookupUnknownStreak.remove(uid);
+            synchronized (REFUEL_WRITE_LOCK) {
+                RefuelItem row = requireRepository().getRefuel(uid);
+                if (row != null) adoptServerIdFromResponse(source + "_LOOKUP", row, lookup.item);
+            }
+            return true;
+        }
+        if (outcome == HttpClient.RefuelLookup.Outcome.NOT_FOUND) {
+            idLookupUnknownStreak.remove(uid);
+            return true;
+        }
+
+        int streak = idLookupUnknownStreak.merge(uid, 1, Integer::sum);
+        if (streak >= ID_LOOKUP_MAX_UNKNOWN) {
+            Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                    "event=REFUEL_ID_LOOKUP_GAVE_UP source=%s uid=%s http=%d tries=%d",
+                    source, uid, lookup == null ? 0 : lookup.responseCode, streak));
+            idLookupUnknownStreak.remove(uid);
+            return true;
+        }
+        Logger.appendLog("SYNC", String.format(java.util.Locale.US,
+                "%s Defer POST Id=0 (chưa hỏi được server) uid=%s http=%d lần=%d",
+                source, uid, lookup == null ? 0 : lookup.responseCode, streak));
+        return false;
+    }
+
+    /**
+     * Gọi DƯỚI {@code REFUEL_WRITE_LOCK}, sau khi response đã qua
+     * {@link #validatePostResponseIdentity}. Ghi ngay xuống Room vì các nhánh phía sau có
+     * nhánh bỏ response mà không ghi gì.
+     */
+    private static void adoptServerIdFromResponse(String source, RefuelItem local,
+                                                  RefuelItemData response) {
+        if (!RefuelSyncGuard.adoptServerIdOnly(local, response)) return;
+        requireRepository().insertRefuel(local);
+        Logger.appendLog("SYNC", String.format(java.util.Locale.US,
+                "%s ADOPT_SERVER_ID uid=%s id=%d", source, local.getUniqueId(), local.getId()));
+    }
+
     private static void logRejectedPostResponse(
             String source, RefuelItemData request, RefuelItemData response, String reason) {
         Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
@@ -2546,6 +2848,18 @@ public class DataHelper {
                     itemData = fresh.toRefuelItemData();
                 }
 
+                if (itemData.getId() == null || itemData.getId() <= 0) {
+                    if (!resolveServerIdBeforeIdZeroPost(
+                            "BACKGROUND_SYNC", itemData.getUniqueId())) continue;
+                    synchronized (REFUEL_WRITE_LOCK) {
+                        RefuelItem fresh = requireRepository().getRefuel(item.getUniqueId());
+                        if (fresh == null || !fresh.isLocalModified()) continue;
+                        if (!isWritableCurrentTruckItem(fresh, ownTruck, ownTruckId)) continue;
+                        item = fresh;
+                        itemData = fresh.toRefuelItemData();
+                    }
+                }
+
                 HttpClient.RefuelPostResult postResult =
                         requireHttpClient().postRefuelWithStatus(itemData);
                 RefuelItemData newData = postResult == null ? null : postResult.item;
@@ -2595,6 +2909,10 @@ public class DataHelper {
                                 itemData.getUniqueId(), Thread.currentThread().getName()));
                         continue;
                     }
+
+                    // Trước mọi nhánh bên dưới (kể cả nhánh bỏ response): server đã cấp Id
+                    // thì giữ Id, để lần gửi lại không mang Id = 0.
+                    adoptServerIdFromResponse("BACKGROUND_SYNC", newestLocal, newData);
 
                     // Row đã tiến lên trong lúc request bay: giữ bản mới hơn, chỉ nhận
                     // metadata server xác nhận và để nó tiếp tục nằm trong hàng đợi.
@@ -4167,6 +4485,25 @@ public class DataHelper {
             }
 
             try {
+                if (refuelData.getId() == null || refuelData.getId() <= 0) {
+                    if (requestServerId <= 0) {
+                        if (!resolveServerIdBeforeIdZeroPost("DIRECT_POST", requestUniqueId)) {
+                            // Đã lưu local và vẫn dirty: lượt sync sau gửi tiếp.
+                            synchronized (REFUEL_WRITE_LOCK) {
+                                RefuelItem current = requestUniqueId == null ? null
+                                        : requireRepository().getRefuel(requestUniqueId);
+                                return finishLocalSave(refuelData,
+                                        current != null ? current : localItem);
+                            }
+                        }
+                        RefuelItem current = requestUniqueId == null ? null
+                                : requireRepository().getRefuel(requestUniqueId);
+                        if (current != null && current.getId() > 0)
+                            requestServerId = current.getId();
+                    }
+                    // Row trong máy đã biết Id thì gói gửi đi không được mang Id = 0.
+                    if (requestServerId > 0) refuelData.setId(requestServerId);
+                }
                 RefuelItemData postedItem = requireHttpClient().postRefuel(refuelData);
                 // Log NGAY sau khi nhận response, trước mọi nhánh xử lý: các nhánh bên dưới
                 // có return sớm nên nếu log ở trong đó sẽ mất dấu vết đúng những ca cần điều tra.
@@ -4202,6 +4539,10 @@ public class DataHelper {
                         // Local save đã an toàn trong Room và vẫn dirty; chỉ response bị bỏ.
                         return finishConflict(localItem);
                     }
+
+                    // Trước mọi nhánh bên dưới (kể cả nhánh bỏ response): server đã cấp Id
+                    // thì giữ Id, để lần gửi lại không mang Id = 0.
+                    adoptServerIdFromResponse("DIRECT_POST", localItem, postedItem);
 
                     // Row đã bị ghi tiếp trong lúc request đang bay ⇒ bản trong Room mới hơn
                     // payload vừa gửi. Giữ nguyên row, chỉ nhận metadata server xác nhận và

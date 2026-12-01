@@ -65,10 +65,12 @@ import com.megatech.fms.exceptions.InvalidRefuelTimeException;
 import com.megatech.fms.helpers.BM2505Factory;
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.helpers.DateUtils;
+import com.megatech.fms.helpers.FlightHeaderFields;
 import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.helpers.OthersFreshness;
 import com.megatech.fms.helpers.RefuelFieldPatch;
 import com.megatech.fms.helpers.RefuelTimeValidator;
+import com.megatech.fms.helpers.RouteTypeChecker;
 import com.megatech.fms.helpers.PrintWorker;
 import com.megatech.fms.model.AirlineModel;
 import com.megatech.fms.model.BM2505ContainerModel;
@@ -94,9 +96,11 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
@@ -601,39 +605,20 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
     }
 
     /**
-     * Cảnh báo khi lượt thử lại bằng patch sẽ BỎ IM LẶNG một số trường người dùng vừa sửa.
+     * Ghi nhật ký các trường khác nền nằm ngoài {@code Scope.PREVIEW} trước lượt patch.
      *
-     * <p>Lưu cả gói bị chặn thì máy tự thử lại bằng patch theo {@code Scope.PREVIEW}. Patch
-     * báo thành công, nhưng trường nào không nằm trong scope thì không hề được ghi. Bốn ô
-     * kiểm tra thiết bị của BM2508 và mã sản phẩm đang rơi vào đúng ca này — người dùng tích
-     * xong, máy báo lưu xong, mở lại thấy trống.
-     *
-     * <p>CHỈ CẢNH BÁO, không chặn (chủ dự án chốt 06-09-2026): thời gian trên sân rất gấp,
-     * chặn cả nghiệp vụ vì một trường phụ là tệ hơn nhiều so với để người dùng chủ động nhập
-     * lại. Cũng không tự thêm khoá vào scope — thêm nhầm khoá làm patch chặn MỌI lần sửa,
-     * đã đo trên máy thật (xem ghi chú ở {@code RefuelFieldPatch.Scope.PREVIEW}).
+     * <p>Trước đây hiện hộp thoại "Một số thông tin chưa được lưu". Chủ dự án chốt ngày
+     * 2026-10-29: sửa trên màn xem trước là sửa chủ động, phải áp dụng luôn — mọi ô nhập của
+     * màn này đã nằm trong scope và patch lấy giá trị người dùng. Phần còn lại khác nền là
+     * trường máy tự ghi (in phiếu, đánh giá) đi đường lưu riêng, chỉ cần để lại dấu vết.
      */
-    private void warnFieldsDroppedByPatch(RefuelItemData item) {
+    private void logFieldsOutsideScope(RefuelItemData item) {
         if (item == null) return;
-        List<String> dropped = RefuelFieldPatch.droppedKeysOutsideScope(
+        List<String> outside = RefuelFieldPatch.droppedKeysOutsideScope(
                 RefuelFieldPatch.Scope.PREVIEW, item.getBaseJson(), item);
-        if (dropped.isEmpty()) return;
-
-        String fields = android.text.TextUtils.join(", ", dropped);
-        Logger.appendLog(LOG_TAG, "Patch bỏ qua trường ngoài scope uid="
-                + item.getUniqueId() + " fields=" + fields);
-        Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
-                "event=PREVIEW_PATCH_DROPPED_FIELDS uid=%s fields=%s",
-                item.getUniqueId(), fields));
-
-        runOnUiThread(() -> {
-            if (isFinishing()) return;
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.warn_fields_not_saved_title)
-                    .setMessage(getString(R.string.warn_fields_not_saved, fields))
-                    .setPositiveButton(R.string.accept, null)
-                    .show();
-        });
+        if (!outside.isEmpty())
+            Logger.appendLog(LOG_TAG, "Khác nền ngoài scope uid=" + item.getUniqueId()
+                    + " fields=" + android.text.TextUtils.join(", ", outside));
     }
 
     /** Kiểm tra dữ liệu thực sự sẽ đưa vào chứng từ, áp dụng cả phiếu đơn và phiếu gộp. */
@@ -1115,8 +1100,97 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
             if (blockIncompleteOthersIfCombined()) return;
 
             // FB-1: mất mạng chỉ CẢNH BÁO. Áp cho cả phiếu thường và phiếu hoàn.
-            warnIncompleteOthersThen(() -> continueOpenReceiptChecked(isReturn));
+            // Chặng bay lệch cờ Quốc tế chỉ hỏi ở đường xuất hoá đơn, không hỏi phiếu hoàn.
+            warnIncompleteOthersThen(() -> {
+                if (isReturn) continueOpenReceiptChecked(true);
+                else warnRouteTypeThen(() -> continueOpenReceiptChecked(false));
+            });
         });
+    }
+
+    /**
+     * Mã sân bay từ bảng Airports, nạp một lần cho màn này. Đọc được bảng rỗng (chưa đồng bộ)
+     * thì không giữ lại, để lần bấm xuất sau đọc lại thay vì bỏ kiểm tra cả phiên.
+     */
+    private Set<String> airportCodes = null;
+
+    /**
+     * Đối chiếu chặng bay với cờ Quốc tế trước khi xuất hoá đơn (xem {@link RouteTypeChecker}).
+     *
+     * <p>Chỉ CẢNH BÁO: lệch thì cho ba lối — cập nhật cờ theo chặng, sửa chặng, hoặc bỏ qua
+     * và xuất. Không đọc được bảng Airports thì đi tiếp im lặng, không chặn xuất hoá đơn.
+     */
+    private void warnRouteTypeThen(Runnable onContinue) {
+        RefuelItemData header = documentHeader();
+        if (header == null) {
+            onContinue.run();
+            return;
+        }
+        if (airportCodes != null) {
+            showRouteTypeWarningOrContinue(header, onContinue, airportCodes);
+            return;
+        }
+        new Thread(() -> {
+            Set<String> codes;
+            try {
+                codes = RouteTypeChecker.airportCodes(DataHelper.getAirports());
+            } catch (Exception ex) {
+                Logger.appendLog(LOG_TAG, "Không đọc được bảng Airports: " + ex.getMessage());
+                codes = new HashSet<>();
+            }
+            final Set<String> loaded = codes;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (!loaded.isEmpty()) airportCodes = loaded;
+                showRouteTypeWarningOrContinue(header, onContinue, loaded);
+            });
+        }).start();
+    }
+
+    private void showRouteTypeWarningOrContinue(RefuelItemData header, Runnable onContinue,
+                                                Set<String> codes) {
+        String route = header.getRouteName();
+        RouteTypeChecker.RouteType routeType = RouteTypeChecker.classify(route, codes);
+        boolean recorded = header.isInternational();
+        if (!RouteTypeChecker.mismatches(routeType, recorded)) {
+            onContinue.run();
+            return;
+        }
+
+        boolean expected = routeType == RouteTypeChecker.RouteType.INTERNATIONAL;
+        String expectedText = expected ? "QUỐC TẾ" : "NỘI ĐỊA";
+        String recordedText = recorded ? "QUỐC TẾ" : "NỘI ĐỊA";
+        Logger.appendLog(LOG_TAG, "Chặng " + route + " nhận diện " + expectedText
+                + " nhưng dữ liệu ghi " + recordedText);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Loại chuyến bay không khớp chặng bay")
+                .setMessage("Chặng bay " + route + " đang nhận diện là chặng bay " + expectedText
+                        + " nhưng dữ liệu đang ghi nhận là chuyến bay " + recordedText + ".")
+                .setCancelable(false)
+                .setPositiveButton(expected ? "Cập nhật sang Quốc tế" : "Cập nhật sang Nội địa",
+                        (dialog, which) -> {
+                            if (blockEditIfLocked()) return;
+                            refuelData.setInternational(expected);
+                            // updatePrice() đổi luôn giá, VAT, mẫu in theo cờ mới rồi lưu.
+                            updatePrice();
+                            Toast.makeText(this, "Đã cập nhật chuyến bay sang " + expectedText
+                                    + ". Kiểm tra lại đơn giá, VAT rồi xuất hoá đơn.",
+                                    Toast.LENGTH_LONG).show();
+                        })
+                .setNeutralButton("Sửa chặng bay", (dialog, which) -> {
+                    if (blockEditIfLocked()) return;
+                    m_Title = getString(R.string.update_route_name);
+                    showEditDialog(R.id.refuel_preview_routeName,
+                            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+                })
+                .setNegativeButton("Bỏ qua và xuất hoá đơn", (dialog, which) -> {
+                    Logger.appendRefuelAnomaly(String.format(java.util.Locale.US,
+                            "event=INVOICE_ROUTE_TYPE_MISMATCH_ACCEPTED uid=%s route=%s recordedInternational=%s",
+                            header.getUniqueId(), route, recorded));
+                    onContinue.run();
+                })
+                .show();
     }
 
     private void continueOpenReceiptChecked(boolean isReturn) {
@@ -2146,6 +2220,16 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
     private void updatePrice() {
         if (blockEditIfLocked()) return;
 
+        // Cờ loại chuyến đã đổi TRƯỚC khi vào đây (checkbox / hộp thoại chặng), nên bản chụp
+        // không thấy nó đổi — ép luôn bốn khoá loại chuyến kéo theo.
+        RefuelItemData headerSource = flightHeaderSource();
+        RefuelItemData headerBefore = headerSource == null ? null : headerSource.deepCopyRaw();
+        updatePriceAndSave();
+        propagateFlightHeader("loại chuyến", headerSource, headerBefore,
+                "IsInternational", "Price", "TaxRate", "PrintTemplate");
+    }
+
+    private void updatePriceAndSave() {
         if (refuelData.getAirlineModel() != null) {
             if (refuelData.getAirlineModel().isInternational() && refuelData.isInternational()) {
                 setAll(R.id.refuel_preview_price, refuelData.getAirlineModel().getPrice());
@@ -2717,7 +2801,7 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                                 "Sửa hàng loạt bị chặn, thử lại bằng PreviewFieldsPatch");
                         boolean recovered = true;
                         for (RefuelItemData item : writableItems) {
-                            warnFieldsDroppedByPatch(item);
+                            logFieldsOutsideScope(item);
                             if (!RefuelItemData.isCommitted(
                                     DataHelper.savePreviewFields(item)))
                                 recovered = false;
@@ -2735,7 +2819,7 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                             && result.getSaveOutcome() == RefuelItemData.SAVE_OUTCOME.CONFLICT) {
                         Logger.appendLog(LOG_TAG,
                                 "Sửa phiếu bị chặn, thử lại bằng PreviewFieldsPatch");
-                        warnFieldsDroppedByPatch(target);
+                        logFieldsOutsideScope(target);
                         committed = RefuelItemData.isCommitted(
                                 DataHelper.savePreviewFields(target));
                     }
@@ -2940,6 +3024,9 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
         Logger.appendLog(LOG_TAG, "New value: "
                 + (selected == null ? "" : selected.getCode()));
 
+        RefuelItemData headerSource = flightHeaderSource();
+        RefuelItemData headerBefore = headerSource == null ? null : headerSource.deepCopyRaw();
+
         for (RefuelItemData itemData : allItems) {
             if (isCurrentTruckItem(itemData))
                 setAirline(itemData, selected, true);
@@ -2947,6 +3034,126 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
 
 
         updateBinding();
+        propagateFlightHeader("hãng bay", headerSource, headerBefore,
+                "AirlineId", "AirlineModel", "Currency", "Unit", "ProductName", "TaxRate");
+    }
+
+    /**
+     * Mẻ của xe này dùng làm nguồn nhóm trường chuyến bay. {@code null} khi màn hình không có
+     * mẻ nào của xe này — khi đó không có gì để áp sang xe khác.
+     */
+    private RefuelItemData flightHeaderSource() {
+        if (isCurrentTruckItem(refuelData)) return refuelData;
+        if (allItems == null) return null;
+        for (RefuelItemData item : allItems)
+            if (isCurrentTruckItem(item)) return item;
+        return null;
+    }
+
+    /** Khoá JSON của ô nhập thuộc nhóm trường chuyến bay; {@code null} nếu không thuộc. */
+    private static String flightHeaderKey(int viewId) {
+        if (viewId == R.id.refuel_preview_aircraftCode) return "AircraftCode";
+        if (viewId == R.id.refuel_preview_aircraftType) return "AircraftType";
+        if (viewId == R.id.refuel_preview_parking) return "ParkingLot";
+        if (viewId == R.id.refuel_preview_routeName) return "RouteName";
+        return null;
+    }
+
+    private static String flightHeaderFailText(String reason) {
+        if ("DOCUMENT_ISSUED".equals(reason)) return "server báo đã xuất hoá đơn";
+        if ("NOT_DONE".equals(reason)) return "chưa kết thúc tra nạp";
+        if ("REMOTE_FETCH_FAILED".equals(reason)) return "không tải được bản mới nhất từ server";
+        if ("POST_IN_FLIGHT".equals(reason)) return "đang gửi lượt trước, thử lại sau ít giây";
+        return "chưa gửi được lên server";
+    }
+
+    private static String flightHeaderLabel(String key) {
+        switch (key) {
+            case "AircraftCode": return "số hiệu tàu bay";
+            case "AircraftType": return "loại tàu bay";
+            case "ParkingLot": return "bãi đỗ";
+            case "RouteName": return "chặng bay";
+            default: return key;
+        }
+    }
+
+    /**
+     * Áp nhóm trường chuyến bay vừa sửa trên mẻ của xe này sang MỌI mẻ còn lại của chuyến —
+     * kể cả mẻ xe khác (sự cố DV5331: phiếu in UP-3739 vì mẻ xe kia không được sửa theo).
+     *
+     * <p>Chép những khoá thực sự đổi trên mẻ nguồn, cộng các khoá {@code forcedKeys} của thao
+     * tác đó — ép để lần sửa thứ hai (mẻ của xe này đã đúng sẵn) vẫn kéo được mẻ xe khác theo.
+     *
+     * <p>Chạy SAU lượt lưu của xe này trên cùng hàng đợi. Mẻ xe khác ghi qua
+     * {@link DataHelper#patchRefuelFlightHeader}: server nhận trước, chỉ nhóm trường chuyến bay
+     * được đổi. Mẻ chưa Done hoặc đã xuất hoá đơn thì không áp và báo cho người dùng.
+     */
+    private void propagateFlightHeader(String what, RefuelItemData source, RefuelItemData before,
+                                       String... forcedKeys) {
+        if (source == null || before == null || allItems == null) return;
+
+        final java.util.Set<String> keys = FlightHeaderFields.changedKeys(before, source);
+        for (String key : forcedKeys) if (key != null) keys.add(key);
+        if (keys.isEmpty()) return;
+
+        final RefuelItemData header = source.deepCopyRaw();
+        final ArrayList<RefuelItemData> targets = new ArrayList<>();
+        final ArrayList<String> skipped = new ArrayList<>();
+        for (RefuelItemData item : allItems) {
+            FlightHeaderFields.Skip skip = FlightHeaderFields.skipReason(source, item);
+            if (skip == FlightHeaderFields.Skip.NONE) {
+                targets.add(item);
+            } else if (skip == FlightHeaderFields.Skip.DOCUMENT_ISSUED
+                    || skip == FlightHeaderFields.Skip.NOT_DONE) {
+                skipped.add(item.getTruckNo() + " (" + (skip == FlightHeaderFields.Skip.NOT_DONE
+                        ? "chưa kết thúc tra nạp" : "đã xuất hoá đơn") + ")");
+                Logger.appendLog(LOG_TAG, "FLIGHT_HEADER_SKIP uid=" + item.getUniqueId()
+                        + " truck=" + item.getTruckNo() + " reason=" + skip);
+            }
+        }
+        if (targets.isEmpty() && skipped.isEmpty()) return;
+
+        if (previewSaveExecutor.isShutdown()) return;
+        previewSaveExecutor.execute(() -> {
+            ArrayList<String> applied = new ArrayList<>();
+            ArrayList<String> failed = new ArrayList<>(skipped);
+            for (RefuelItemData target : targets) {
+                DataHelper.PatchResult result = DataHelper.patchRefuelFlightHeader(
+                        target.getUniqueId(),
+                        latest -> FlightHeaderFields.copy(header, latest, keys));
+                Logger.appendLog(LOG_TAG, "FLIGHT_HEADER_PROPAGATE " + what
+                        + " uid=" + target.getUniqueId() + " truck=" + target.getTruckNo()
+                        + " own=" + isCurrentTruckItem(target) + " keys=" + keys
+                        + " applied=" + result.applied
+                        + (result.applied ? "" : " reason=" + result.reason));
+                if (result.applied && result.data != null) {
+                    syncScreenCopy(result.data);
+                    if (!isCurrentTruckItem(target)) applied.add(target.getTruckNo());
+                } else {
+                    failed.add(target.getTruckNo() + " (" + flightHeaderFailText(result.reason) + ")");
+                }
+            }
+            if (!applied.isEmpty() || !failed.isEmpty()) DataHelper.Synchronize();
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (failed.isEmpty()) {
+                    if (!applied.isEmpty())
+                        Toast.makeText(this, "Đã áp " + what + " cho xe " + String.join(", ", applied),
+                                Toast.LENGTH_LONG).show();
+                    return;
+                }
+                StringBuilder message = new StringBuilder("Đã sửa " + what
+                        + " trên xe này nhưng CHƯA áp được cho:");
+                for (String truck : failed) message.append("\n• ").append(truck);
+                message.append("\n\nPhiếu/hoá đơn gộp có thể in ra giá trị cũ của xe đó."
+                        + " Kiểm tra mạng rồi sửa lại, hoặc để xe đó tự sửa.");
+                new AlertDialog.Builder(this)
+                        .setTitle("Chưa đồng bộ " + what + " cho xe khác")
+                        .setMessage(message)
+                        .setPositiveButton("OK", (d, w) -> d.dismiss())
+                        .show();
+            });
+        });
     }
 
     private void setAll(int id, String text) {
@@ -3129,6 +3336,13 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                         Toast.makeText(getBaseContext(), getString(R.string.invalid_data), Toast.LENGTH_LONG).show();
                         return false;
                     }
+                    // Số hiệu, loại tàu, bãi đỗ, chặng: thuộc CHUYẾN BAY — sửa xong áp luôn cho
+                    // các xe còn lại. Chỉ khi mẻ đang mở là của xe này, vì updateBinding(false)
+                    // bên dưới từ chối lưu mẻ xe khác.
+                    final String headerKey = isCurrentTruckItem(refuelData)
+                            ? flightHeaderKey(id) : null;
+                    final RefuelItemData headerBefore = headerKey == null
+                            ? null : refuelData.deepCopyRaw();
                     try {
                         switch (id) {
                             case R.id.refuel_preview_aircraftCode:
@@ -3249,6 +3463,9 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                     }
                     if (!isSplit)
                         updateBinding(false);
+                    if (headerKey != null)
+                        propagateFlightHeader(flightHeaderLabel(headerKey), refuelData,
+                                headerBefore, headerKey);
 
                     return true;
                 }

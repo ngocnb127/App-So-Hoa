@@ -167,7 +167,7 @@ public class A2307DetailItemFragement extends DialogFragment {
         this.model.Note27 ="Không có hư hỏng bất thường";
         this.model.Note34 ="ΔP = ";
         this.model.Note35 ="Bộ đếm hoạt động bình thường, có đủ niêm phong chì";
-        this.model.Note36 ="Bơm hoạt động bình thường, không bị rò rỉ";
+        this.model.Note36 ="Thực hiện chế độ bơm fuel và defuel để kiểm tra và luân chuyển lượng dầu tồn đọng trên đường ống công nghệ. Bơm hoạt động bình thường không bị dò rỉ";
 
     }
 

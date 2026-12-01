@@ -529,6 +529,196 @@ public class RefuelRemoteReplicaIntegrationTest {
         assertEquals(before, repo.getRefuel("foreign-guard").getJsonData());
     }
 
+    /**
+     * Sự cố DV5331 (2026-11-25): sửa số hiệu tàu bay trên xe này phải sửa được mẻ xe khác —
+     * server nhận trước, rồi mới ghi replica trong máy, số liệu mẻ giữ nguyên.
+     */
+    @Test
+    public void suaSoHieuTauBayGhiDuocLenMeXeKhacQuaServer() throws Exception {
+        RefuelItemData foreign = seedForeignPrintable("foreign-aircraft");
+        RefuelItemData own = payload("own-aircraft", OWN_TRUCK, OWN_TRUCK_ID,
+                REFUEL_ITEM_STATUS.DONE, 4, 3076,
+                new Date(1_777_300_000_000L), new Date(1_777_300_600_000L));
+        own.setAircraftCode("UP-B3739");
+        serverHas("foreign-aircraft");
+        RefuelItemData accepted = repo.getRefuel("foreign-aircraft").toRefuelItemData();
+        accepted.setAircraftCode("UP-B3739");
+        http.postResponse = accepted;
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader("foreign-aircraft",
+                latest -> FlightHeaderFields.copy(own, latest,
+                        Collections.singleton("AircraftCode")));
+
+        assertTrue(patch.applied);
+        assertEquals("phải gửi server đúng một lần", 1, http.postCount);
+        assertEquals("server phải nhận số hiệu mới", "UP-B3739",
+                http.lastPosted.getAircraftCode());
+        RefuelItem stored = repo.getRefuel("foreign-aircraft");
+        assertEquals("UP-B3739", stored.toRefuelItemData().getAircraftCode());
+        assertTrue("vẫn là replica của xe khác", stored.isRemoteReplica());
+        assertFalse("server đã có bản này, không đưa vào hàng đợi gửi nền",
+                stored.isLocalModified());
+        assertEquals("số liệu mẻ xe khác không được đổi", foreign.getRealAmount(),
+                stored.toRefuelItemData().getRealAmount(), 0d);
+    }
+
+    /** Server từ chối / mất mạng: replica giữ nguyên, để màn hình báo "chưa áp được". */
+    @Test
+    public void suaSoHieuTauBayServerTuChoiThiMeXeKhacGiuNguyen() throws Exception {
+        seedForeignPrintable("foreign-aircraft-reject");
+        String before = repo.getRefuel("foreign-aircraft-reject").getJsonData();
+        serverHas("foreign-aircraft-reject");
+        http.postResponse = null;
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader(
+                "foreign-aircraft-reject", latest -> latest.setAircraftCode("UP-B3739"));
+
+        assertFalse(patch.applied);
+        assertEquals("REMOTE_PUSH_FAILED", patch.reason);
+        assertEquals(before, repo.getRefuel("foreign-aircraft-reject").getJsonData());
+    }
+
+    /** Cửa trường chuyến bay KHÔNG được biến thành đường sửa số liệu mẻ xe khác. */
+    @Test
+    public void cuaTruongChuyenBayTuChoiSuaSoLieuMeXeKhac() throws Exception {
+        seedForeignPrintable("foreign-flight-guard");
+        String before = repo.getRefuel("foreign-flight-guard").getJsonData();
+        serverHas("foreign-flight-guard");
+
+        DataHelper.PatchResult density = DataHelper.patchRefuelFlightHeader(
+                "foreign-flight-guard", latest -> {
+                    latest.setAircraftCode("UP-B3739");
+                    latest.setDensity(0.8123);
+                });
+        assertFalse(density.applied);
+        assertEquals("FOREIGN_NON_FLIGHT_FIELD", density.reason);
+
+        DataHelper.PatchResult meter = DataHelper.patchRefuelFlightHeader(
+                "foreign-flight-guard", latest -> {
+                    latest.setAircraftCode("UP-B3739");
+                    latest.setEndNumber(latest.getEndNumber() + 50);
+                });
+        assertFalse(meter.applied);
+        assertEquals("FINAL_VALUES_TOUCHED", meter.reason);
+
+        assertEquals(0, http.postCount);
+        assertEquals(before, repo.getRefuel("foreign-flight-guard").getJsonData());
+    }
+
+    /** Đổi hãng bay mang object AirlineModel — không được bị coi là "ngoài nhóm". */
+    @Test
+    public void doiHangBayApDuocLenMeXeKhac() throws Exception {
+        seedForeignPrintable("foreign-airline");
+        serverHas("foreign-airline");
+        com.megatech.fms.model.AirlineModel qh = new com.megatech.fms.model.AirlineModel();
+        qh.setId(9);
+        qh.setCode("QH");
+        RefuelItemData accepted = repo.getRefuel("foreign-airline").toRefuelItemData();
+        accepted.setAirlineId(9);
+        accepted.setAirlineModel(qh);
+        http.postResponse = accepted;
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader("foreign-airline",
+                latest -> {
+                    latest.setAirlineId(9);
+                    latest.setAirlineModel(qh);
+                    latest.setInternational(true);
+                    latest.setTaxRate(0.1);
+                });
+
+        assertTrue(patch.applied);
+        RefuelItemData stored = repo.getRefuel("foreign-airline").toRefuelItemData();
+        assertEquals(9, stored.getAirlineId());
+        assertTrue(stored.isInternational());
+    }
+
+    /**
+     * Server không chặn POST đè (log 25/11: 217/217 POST SUCCESS). Replica trong máy cũ hơn
+     * server thì phải vá lên BẢN SERVER — không được kéo tỉ trọng/số phiếu CL của xe kia về
+     * giá trị cũ.
+     */
+    @Test
+    public void replicaCuThiVaLenBanServerKhongDeSuaDoiMoiCuaXeKia() throws Exception {
+        seedForeignPrintable("foreign-stale");
+        RefuelItemData newer = repo.getRefuel("foreign-stale").toRefuelItemData();
+        newer.setDensity(0.8012);
+        newer.setQualityNo("QC-NEW-25");
+        http.responses.put("foreign-stale", newer);
+        RefuelItemData accepted = newer.deepCopyRaw();
+        accepted.setAircraftCode("UP-B3739");
+        http.postResponse = accepted;
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader("foreign-stale",
+                latest -> latest.setAircraftCode("UP-B3739"));
+
+        assertTrue(patch.applied);
+        assertEquals("UP-B3739", http.lastPosted.getAircraftCode());
+        assertEquals("không được kéo tỉ trọng xe kia về bản cũ",
+                0.8012, http.lastPosted.getDensity(), 0d);
+        assertEquals("QC-NEW-25", http.lastPosted.getQualityNo());
+    }
+
+    /** Luật chủ dự án: chỉ áp cho mẻ CHƯA xuất hoá đơn — xét trên bản server, không phải replica. */
+    @Test
+    public void serverBaoDaXuatHoaDonThiKhongGuiGi() throws Exception {
+        seedForeignPrintable("foreign-invoiced");
+        String before = repo.getRefuel("foreign-invoiced").getJsonData();
+        RefuelItemData invoiced = repo.getRefuel("foreign-invoiced").toRefuelItemData();
+        invoiced.setInvoiceNumber("00001234");
+        http.responses.put("foreign-invoiced", invoiced);
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader("foreign-invoiced",
+                latest -> latest.setAircraftCode("UP-B3739"));
+
+        assertFalse(patch.applied);
+        assertEquals("DOCUMENT_ISSUED", patch.reason);
+        assertEquals("không được POST mẻ đã xuất hoá đơn", 0, http.postCount);
+        assertEquals(before, repo.getRefuel("foreign-invoiced").getJsonData());
+    }
+
+    @Test
+    public void serverBaoMeChuaDoneThiKhongGuiGi() throws Exception {
+        seedForeignPrintable("foreign-processing");
+        RefuelItemData processing = repo.getRefuel("foreign-processing").toRefuelItemData();
+        processing.setStatus(REFUEL_ITEM_STATUS.PROCESSING);
+        http.responses.put("foreign-processing", processing);
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader("foreign-processing",
+                latest -> latest.setAircraftCode("UP-B3739"));
+
+        assertFalse(patch.applied);
+        assertEquals("NOT_DONE", patch.reason);
+        assertEquals(0, http.postCount);
+    }
+
+    /** Không tải được bản server (mất mạng) thì KHÔNG đẩy replica cũ lên. */
+    @Test
+    public void khongTaiDuocBanServerThiKhongDayReplicaCu() throws Exception {
+        seedForeignPrintable("foreign-offline");
+        http.remoteItem = null;
+
+        DataHelper.PatchResult patch = DataHelper.patchRefuelFlightHeader("foreign-offline",
+                latest -> latest.setAircraftCode("UP-B3739"));
+
+        assertFalse(patch.applied);
+        assertEquals("REMOTE_FETCH_FAILED", patch.reason);
+        assertEquals(0, http.postCount);
+    }
+
+    private void serverHas(String uid) {
+        http.responses.put(uid, repo.getRefuel(uid).toRefuelItemData());
+    }
+
+    /** Cửa chứng từ cũ vẫn KHÔNG cho sửa số hiệu tàu bay — chỉ cửa chuyến bay mới được. */
+    @Test
+    public void cuaChungTuVanKhongChoSuaSoHieuTauBay() throws Exception {
+        seedForeignPrintable("foreign-doc-aircraft");
+        DataHelper.PatchResult patch = DataHelper.patchRefuelDocument("foreign-doc-aircraft",
+                latest -> latest.setAircraftCode("UP-B3739"));
+        assertFalse(patch.applied);
+        assertEquals("FOREIGN_NON_DOCUMENT_FIELD", patch.reason);
+    }
+
     private RefuelItemData seedForeignPrintable(String uid) throws Exception {
         RefuelItemData foreign = payload(uid, "HAN3-20-7012", 7012,
                 REFUEL_ITEM_STATUS.DONE, 7, 6685,
@@ -1205,6 +1395,7 @@ public class RefuelRemoteReplicaIntegrationTest {
         Runnable onPostRefuel;
         GetHandler getHandler;
         int postCount;
+        RefuelItemData lastPosted;
         final Map<String, RefuelItemData> responses = new HashMap<>();
         final List<String> getUids = new ArrayList<>();
 
@@ -1223,6 +1414,7 @@ public class RefuelRemoteReplicaIntegrationTest {
         @Override
         public RefuelItemData postRefuel(RefuelItemData refuelData) {
             postCount++;
+            lastPosted = refuelData;
             if (onPostRefuel != null) {
                 Runnable callback = onPostRefuel;
                 onPostRefuel = null;

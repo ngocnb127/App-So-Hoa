@@ -175,17 +175,18 @@ public class ExcludedItemsConsentTest {
     // -------------------------------------------- trường rơi ngoài scope chỉ CẢNH BÁO
 
     /**
-     * Trường ngoài {@code Scope.PREVIEW} phải kể tên được để cảnh báo.
+     * Ô kiểm tra thiết bị BM2508 và mã sản phẩm phải nằm TRONG {@code Scope.PREVIEW}.
      *
-     * <p>Bốn ô kiểm tra thiết bị BM2508 và mã sản phẩm nằm ngoài scope: lưu cả gói bị chặn
-     * thì lượt thử lại bằng patch bỏ im lặng chúng đi.
+     * <p>Trước đây chúng nằm ngoài scope: lưu cả gói bị chặn thì lượt thử lại bằng patch bỏ
+     * im lặng chúng đi, và màn hình hiện hộp thoại "nhập lại". Chủ dự án chốt ngày
+     * 2026-10-29: sửa chủ động trên màn xem trước phải áp dụng luôn, nên chúng vào scope.
      *
      * <p>Lưu ý: {@code setBM2508BondingCable()} và ba setter anh em KHÔNG ghi vào bốn field
      * boolean cùng tên — chúng dồn bit vào {@code BM2508Result}. Bốn field boolean đó là
-     * field chết. Nên thứ thật sự phải cảnh báo là {@code BM2508Result}.
+     * field chết. Nên thứ thật sự phải đi vào patch là {@code BM2508Result}.
      */
     @Test
-    public void keTenTruongSeBiPatchBoQua() {
+    public void oNhapTayCuaManXemTruocKhongBiPatchBoQua() {
         RefuelItemData base = complete("DEMO-03", 2000);
         String baseJson = base.toJson();
 
@@ -197,11 +198,8 @@ public class ExcludedItemsConsentTest {
         List<String> dropped = RefuelFieldPatch.droppedKeysOutsideScope(
                 RefuelFieldPatch.Scope.PREVIEW, baseJson, edited);
 
-        assertTrue("ô kiểm tra thiết bị đi qua BM2508Result, phải cảnh báo được",
-                dropped.contains("BM2508Result"));
-        assertTrue(dropped.toString(), dropped.contains("ProductId"));
-        assertFalse("trường nằm TRONG scope thì patch ghi được, không được cảnh báo nhầm",
-                dropped.contains("Density"));
+        assertTrue("ô nhập tay của màn xem trước không được rơi ngoài scope: " + dropped,
+                dropped.isEmpty());
     }
 
     @Test
