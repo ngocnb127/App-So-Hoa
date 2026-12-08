@@ -185,6 +185,25 @@ public class ShkImportTest {
         assertFalse("mẻ chưa có phiếu xuất SHK không phải của xe khác", ShkImport.isForOtherTruck(noNote, "HAN3-20-7004"));
     }
 
+    /** SPEC-SERVER-BM2502-TAO-PHIEU-XUAT-SHK mục 6: prefill gợi ý số niêm chì và Id phiếu hoá nghiệm. */
+    @Test
+    public void prefillGoiYNiemChiVaPhieuHoaNghiem() {
+        String json = PREFILL.replace("\"QCNo\": \"832\",",
+                "\"QCNo\": \"832\", \"ShkReportId\": 118, \"SealNumber\": \" S8814341 \",");
+        TruckFuelModel model = new TruckFuelModel();
+        ShkImport.applyPrefill(model, prefill(json).getForm(), at(30, 9, 0, 0));
+        assertEquals("S8814341", model.getSealNo());
+        assertEquals(Integer.valueOf(118), model.getShkReportId());
+
+        TruckFuelModel typed = new TruckFuelModel();
+        typed.setSealNo("S-TAY");
+        ShkImport.applyPrefill(typed, prefill(json).getForm(), at(30, 9, 0, 0));
+        assertEquals("niêm chì đã gõ tay thì giữ", "S-TAY", typed.getSealNo());
+
+        ShkImport.unlink(model);
+        assertNull("bỏ liên kết thì bỏ Id phiếu hoá nghiệm", model.getShkReportId());
+    }
+
     /** Đặc tả mục 7.4: bỏ liên kết là gửi DeliverySessionId = 0; null thì server giữ mẻ cũ. */
     @Test
     public void boLienKetMeGuiSoKhong() {

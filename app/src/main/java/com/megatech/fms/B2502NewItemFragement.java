@@ -23,17 +23,24 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.DatePicker;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.TimePicker;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.databinding.DataBindingUtil;
 import androidx.fragment.app.DialogFragment;
 
 import com.megatech.fms.databinding.B2502NewBinding;
+import com.megatech.fms.helpers.B2502Files;
+import com.megatech.fms.helpers.B2502LocalFields;
+import com.megatech.fms.helpers.B2502Printer;
 import com.megatech.fms.helpers.B2502TimeRules;
+import com.megatech.fms.helpers.ShkCache;
 import com.megatech.fms.helpers.DataHelper;
 import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.model.shk.ShkWarehouse;
@@ -90,6 +97,7 @@ public class B2502NewItemFragement extends DialogFragment {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null && savedInstanceState.containsKey(STATE_MODEL)) {
             model = (TruckFuelModel) savedInstanceState.getSerializable(STATE_MODEL);
+            pendingSignSlot = savedInstanceState.getString(STATE_SIGN_SLOT);
         } else if (getArguments() != null && getArguments().containsKey(ARG_MODEL)) {
             model = (TruckFuelModel) getArguments().getSerializable(ARG_MODEL);
         }
@@ -103,6 +111,7 @@ public class B2502NewItemFragement extends DialogFragment {
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putSerializable(STATE_MODEL, model);
+        outState.putString(STATE_SIGN_SLOT, pendingSignSlot);
     }
 
     Locale locale = Locale.getDefault();
@@ -154,6 +163,7 @@ public class B2502NewItemFragement extends DialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         findViews(view);
+        showShkNote(view);
         activity = ((B2502Activity) getActivity());
         List<UserModel> userList = activity.userList;
         Spinner spn = view.findViewById(R.id.b2502_new_operator);
@@ -167,6 +177,7 @@ public class B2502NewItemFragement extends DialogFragment {
                     break;
                 }
         }
+        loadSignatures();
         view.findViewById(R.id.b2502_new_shk_import).setVisibility(
                 ShkImportDialog.isOnline(requireContext()) ? View.VISIBLE : View.GONE);
 
@@ -270,6 +281,37 @@ public class B2502NewItemFragement extends DialogFragment {
                 showEditDialog(id, InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
                 break;
 
+            case R.id.b2502_new_clock_start:
+                m_Title = getString(R.string.b7808_clock_start);
+                showEditDialog(id, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                break;
+            case R.id.b2502_new_clock_end:
+                m_Title = getString(R.string.b7808_clock_end);
+                showEditDialog(id, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                break;
+            case R.id.b2502_new_seal_no:
+                m_Title = getString(R.string.b7808_seal_no);
+                showEditDialog(id, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+                break;
+            case R.id.b2502_new_temperature:
+                m_Title = getString(R.string.b7808_temperature);
+                showEditDialog(id, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        | InputType.TYPE_NUMBER_FLAG_SIGNED);
+                break;
+            case R.id.b2502_new_density:
+                m_Title = getString(R.string.b7808_density);
+                showEditDialog(id, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                break;
+            case R.id.b2502_new_sign_deliverer:
+                openSign(B2502Files.SLOT_DELIVERER);
+                break;
+            case R.id.b2502_new_sign_receiver:
+                openSign(B2502Files.SLOT_RECEIVER);
+                break;
+            case R.id.b2502_new_print_7808:
+                print7808();
+                break;
+
             case R.id.b2502_new_start_time:
             case R.id.b2502_new_end_time:
             case R.id.b2502_new_test_start_time:
@@ -277,6 +319,152 @@ public class B2502NewItemFragement extends DialogFragment {
                 showTimeDialog(id);
                 break;
         }
+    }
+
+    /** Số để trống = null; nhận cả ',' lẫn '.' làm dấu thập phân (bàn phím tiếng Việt). */
+    private static Double parseDecimal(String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return null;
+        if (t.indexOf('.') < 0) t = t.replace(',', '.');
+        else t = t.replace(",", "");
+        return Double.parseDouble(t);
+    }
+
+    // ------------------------------------------------------------------ chữ ký, in BM 78.08
+
+    /** Ô ký đang mở; giữ qua xoay màn hình bằng onSaveInstanceState. */
+    private String pendingSignSlot;
+    private static final String STATE_SIGN_SLOT = "B2502_SIGN_SLOT";
+
+    private final ActivityResultLauncher<android.content.Intent> signLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                String slot = pendingSignSlot;
+                pendingSignSlot = null;
+                if (result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null
+                        || slot == null)
+                    return;
+                String source = result.getData().getStringExtra("signature_file");
+                String key = model.ensureDocumentKey();
+                android.content.Context app = requireContext().getApplicationContext();
+                IO.execute(() -> {
+                    String stored = null;
+                    try {
+                        stored = B2502Files.storeSignature(app, key, slot, source);
+                    } catch (Exception ex) {
+                        Logger.appendLog("B2502", "Lưu chữ ký " + slot + " lỗi: " + ex.getMessage());
+                    }
+                    Logger.appendLog("B2502", "Chữ ký " + slot + " -> " + stored);
+                    final boolean ok = stored != null;
+                    if (getActivity() != null)
+                        getActivity().runOnUiThread(() -> {
+                            if (!isAdded()) return;
+                            if (!ok) activity.showErrorMessage(R.string.b7808_sign_save_failed);
+                            loadSignatures();
+                        });
+                });
+            });
+
+    /** Một luồng nền cho đọc/ghi ảnh: không tạo luồng mới mỗi lần, ảnh không giải mã song song. */
+    private static final java.util.concurrent.ExecutorService IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private void openSign(String slot) {
+        model.ensureDocumentKey();
+        pendingSignSlot = slot;
+        signLauncher.launch(new android.content.Intent(requireContext(), ReceiptSignActivity.class));
+    }
+
+    private static final int[][] SIGN_VIEWS = {
+            {R.id.b2502_new_sign_deliverer, R.id.b2502_new_sign_deliverer_img},
+            {R.id.b2502_new_sign_receiver, R.id.b2502_new_sign_receiver_img}};
+    private static final String[] SIGN_SLOTS = {
+            B2502Files.SLOT_DELIVERER, B2502Files.SLOT_RECEIVER};
+
+    /** Hiện ảnh chữ ký đã lưu, giải mã trên luồng nền đúng cỡ khung (160×80dp). */
+    private void loadSignatures() {
+        if (binding == null || model.getDocumentKey() == null) return;
+        android.content.Context app = requireContext().getApplicationContext();
+        String key = model.getDocumentKey();
+        int w = Math.round(160 * getResources().getDisplayMetrics().density);
+        int h = Math.round(80 * getResources().getDisplayMetrics().density);
+        IO.execute(() -> {
+            android.graphics.Bitmap[] thumbs = new android.graphics.Bitmap[SIGN_SLOTS.length];
+            for (int i = 0; i < SIGN_SLOTS.length; i++)
+                thumbs[i] = B2502Files.decodeScaled(B2502Files.signaturePath(app, key, SIGN_SLOTS[i]), w, h);
+            if (getActivity() == null) return;
+            getActivity().runOnUiThread(() -> {
+                if (!isAdded() || binding == null) return;
+                for (int i = 0; i < SIGN_VIEWS.length; i++) {
+                    ImageView img = binding.getRoot().findViewById(SIGN_VIEWS[i][1]);
+                    img.setImageBitmap(thumbs[i]);
+                    img.setVisibility(thumbs[i] == null ? View.GONE : View.VISIBLE);
+                }
+            });
+        });
+    }
+
+    /**
+     * In phiếu giao nhận nội bộ BM 78.08 từ số liệu đang hiển thị (chưa lưu cũng in được, như
+     * BM 25.06/25.09), kèm ảnh chữ ký. Đồng thời lưu ảnh phiếu vào thư mục của phiếu.
+     */
+    private void print7808() {
+        if (!BuildConfig.THERMAL_PRINTER) {
+            activity.showInfoMessage(R.string.printer_nhiet);
+            return;
+        }
+        String key = model.ensureDocumentKey();
+        TruckFuelModel snapshot = model.copy();
+        String receiver = receiverName();
+        String receiverCode = receiverCode();
+        // Chụp nội dung trong ScrollView (cả phần đang cuộn khuất), không chỉ khung đang thấy.
+        View root = binding.getRoot();
+        View content = root instanceof ViewGroup && ((ViewGroup) root).getChildCount() > 0
+                ? ((ViewGroup) root).getChildAt(0) : root;
+        android.graphics.Bitmap image = B2502Files.captureView(content);
+        android.content.Context app = requireContext().getApplicationContext();
+        B2502Activity host = activity;
+        host.setProgressDialog();
+        IO.execute(() -> {
+            try {
+                B2502Files.writeFormImage(app, key, B2502Files.FORM_IMAGE_7808, image);
+            } catch (Exception ex) {
+                Logger.appendLog("B2502", "Lưu ảnh phiếu 7808 lỗi: " + ex.getMessage());
+            }
+            String deliverer = B2502Files.signaturePath(app, key, B2502Files.SLOT_DELIVERER);
+            String receiverSign = B2502Files.signaturePath(app, key, B2502Files.SLOT_RECEIVER);
+            B2502Printer.Options options = host.printOptions()
+                    .receiverName(receiver)
+                    .receiverCode(receiverCode)
+                    .delivererSignature(deliverer)
+                    .receiverSignature(receiverSign);
+            java.util.Map<String, String> images = new java.util.LinkedHashMap<>();
+            if (deliverer != null) images.put(B2502Printer.GRF_DELIVERER, deliverer);
+            if (receiverSign != null) images.put(B2502Printer.GRF_RECEIVER, receiverSign);
+            String zpl = B2502Printer.create7808(snapshot, options);
+            Logger.appendLog("B2502", "In BM 78.08 số phiếu=" + snapshot.getTicketNo()
+                    + ", localId=" + snapshot.getLocalId() + ", chữ ký=" + images.size()
+                    + ", lít=" + B2502Printer.actualLiters(snapshot));
+            // Chờ in xong trong luồng in; không giữ luồng IO để còn đọc/ghi ảnh khác.
+            new Thread(() -> host.printer().printFormWithImages("BM 78.08", zpl, images), "B7808-Print").start();
+        });
+    }
+
+    /** Mã nhân viên (tên đăng nhập) của nhân viên tra nạp đang chọn. */
+    private String receiverCode() {
+        if (activity != null && activity.userList != null)
+            for (UserModel u : activity.userList)
+                if (u.getId() == model.getOperatorId()) return u.getUserName();
+        return null;
+    }
+
+    /** Nhân viên tra nạp đang chọn trên phiếu. */
+    private String receiverName() {
+        if (model.getOperatorName() != null && !model.getOperatorName().trim().isEmpty())
+            return model.getOperatorName();
+        if (activity != null && activity.userList != null)
+            for (UserModel u : activity.userList)
+                if (u.getId() == model.getOperatorId()) return u.getName();
+        return null;
     }
 
     private void editQcNo() {
@@ -302,6 +490,10 @@ public class B2502NewItemFragement extends DialogFragment {
             ShkImport.fillQcFromBatchTanks(model, prefill.getForm(), batchTanks);
             // Số gallon cần nhập = đồng hồ hiện tại − đồng hồ ở phiếu trước -> ô "đã xuất cho tàu bay".
             ShkImport.MeterFill meter = ShkImport.applyMeter(model, prefill);
+            // Đồng hồ kho Trước/Sau và tên kho cho phiếu giao nhận BM 78.08.
+            ShkImport.applySessionExtras(model, prefill.getSession(), ShkCache.getWarehouses());
+            Logger.appendLog("B2502", "SHK clock " + model.getShkClockStart() + " -> " + model.getShkClockEnd()
+                    + " " + model.getShkClockUnit() + ", kho=" + model.getShkWarehouseName());
             showMeterInfo(meter);
             Logger.appendLog("B2502", "SHK meter=" + (meter == null ? "none"
                     : meter.current + "-" + meter.baseline + "=" + meter.gallon + (meter.localBaseline ? " local" : "")));
@@ -414,6 +606,53 @@ public class B2502NewItemFragement extends DialogFragment {
                 break;
         }
 
+        String missing = missingQcForShk(model);
+        if (missing != null) {
+            // Không chặn: phiếu xuất SHK vẫn tạo được, chỉ thiếu số liệu hoá nghiệm.
+            new AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.b2502_confirm_missing_qc_title)
+                    .setMessage(getString(R.string.b2502_confirm_missing_qc, missing))
+                    .setPositiveButton(R.string.save, (d, w) -> doSave())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+        doSave();
+    }
+
+    /** Ô còn thiếu khi phiếu gắn mẻ SHK, hoặc {@code null} nếu đủ / không gắn mẻ. */
+    private String missingQcForShk(TruckFuelModel m) {
+        Integer sessionId = m.getDeliverySessionId();
+        if (sessionId == null || sessionId <= 0)
+            return null;
+        boolean noTemp = m.getActualTemperature() == null;
+        boolean noDensity = m.getActualDensity() == null;
+        if (noTemp && noDensity) return getString(R.string.b2502_temperature_density);
+        if (noTemp) return getString(R.string.b2502_temperature_only);
+        if (noDensity) return getString(R.string.b2502_density_only);
+        return null;
+    }
+
+    /** Dòng "Phiếu xuất SHK số …" hoặc lỗi server trả khi tạo phiếu xuất. */
+    private void showShkNote(View view) {
+        TextView tv = view.findViewById(R.id.b2502_new_shk_note);
+        if (tv == null) return;
+        String no = model.getShkDeliveryNoteNo();
+        String error = model.getShkNoteError();
+        if (no != null && !no.trim().isEmpty()) {
+            tv.setText(getString(R.string.b2502_shk_note_no, no.trim()));
+            tv.setTextColor(0xFF2E7D32);
+            tv.setVisibility(View.VISIBLE);
+        } else if (error != null && !error.trim().isEmpty()) {
+            tv.setText(getString(R.string.b2502_shk_note_error, error.trim()));
+            tv.setTextColor(0xFFC62828);
+            tv.setVisibility(View.VISIBLE);
+        } else {
+            tv.setVisibility(View.GONE);
+        }
+    }
+
+    private void doSave() {
         // ID server vẫn bằng 0 cho tới khi đồng bộ xong. Dùng cả localId để tránh
         // xem một phiếu đang chờ đồng bộ là phiếu mới khi người dùng mở sửa lại.
         final boolean isNewRecord = model.getId() == 0 && model.getLocalId() == 0;
@@ -650,8 +889,34 @@ public class B2502NewItemFragement extends DialogFragment {
                             model.setTicketNo(m_Text);
                             break;
                         case R.id.b2502_new_qc_no:
+                            if (!m_Text.equals(model.getQcNo()))
+                                model.setShkReportId(null); // gõ tay: server tra lại phiếu theo số
                             model.setQcNo(m_Text);
                             break;
+                        case R.id.b2502_new_seal_no:
+                            model.setSealNo(m_Text.isEmpty() ? null : m_Text);
+                            break;
+                        case R.id.b2502_new_temperature:
+                            model.setActualTemperature(parseDecimal(m_Text));
+                            break;
+                        case R.id.b2502_new_density:
+                            model.setActualDensity(parseDecimal(m_Text));
+                            break;
+                        case R.id.b2502_new_clock_start:
+                        case R.id.b2502_new_clock_end: {
+                            boolean start = id == R.id.b2502_new_clock_start;
+                            Double value = parseDecimal(m_Text);
+                            Double old = start ? model.getShkClockStart() : model.getShkClockEnd();
+                            Double other = start ? model.getShkClockEnd() : model.getShkClockStart();
+                            if (value != null && other != null && (start ? other < value : value < other))
+                                Toast.makeText(requireContext(), R.string.b7808_clock_end_before_start,
+                                        Toast.LENGTH_LONG).show();
+                            if (start) model.setShkClockStart(value);
+                            else model.setShkClockEnd(value);
+                            String log = B2502LocalFields.meterEditLog(start ? "Trước" : "Sau", model, old, value);
+                            if (log != null) Logger.appendLog("B2502", log);
+                            break;
+                        }
 
                         case R.id.b2505_new_appearance_other:
                         case R.id.b2505_new_appearance:

@@ -1020,4 +1020,27 @@
     <string name="shk_choose_other">Chọn mẻ khác</string>
     <string name="shk_session_used_title">Mẻ đã có phiếu khác</string>
     <string name="shk_unavailable_title">Không lấy được dữ liệu kho</string>
+    <!-- In từ phiếu 2502: BM 25.02 (theo ngày) và phiếu giao nhận nội bộ BM 78.08 -->
+    <string name="b2502_print">In 2502</string>
+    <string name="b2502_print_empty">Ngày đang chọn chưa có phiếu 2502 nào để in.</string>
+    <string name="b2502_print_failed">Không in được. Kiểm tra máy in nhiệt đã bật và đã ghép đôi Bluetooth.</string>
+    <string name="b2502_shk_note_no">Phiếu xuất SHK số %1$s</string>
+    <string name="b2502_shk_note_error">Chưa tạo được phiếu xuất SHK: %1$s</string>
+    <string name="b2502_confirm_missing_qc_title">Thiếu nhiệt độ / tỷ trọng</string>
+    <string name="b2502_confirm_missing_qc">Phiếu đã gắn mẻ Số hoá kho nhưng chưa có %1$s. Phiếu xuất SHK sẽ thiếu số liệu này. Vẫn lưu?</string>
+    <string name="b2502_temperature_density">nhiệt độ và tỷ trọng</string>
+    <string name="b2502_temperature_only">nhiệt độ</string>
+    <string name="b2502_density_only">tỷ trọng</string>
+    <string name="b7808_section">PHIẾU GIAO NHẬN NHIÊN LIỆU NỘI BỘ (BM 78.08)</string>
+    <string name="b7808_clock_start">Đồng hồ kho – Trước</string>
+    <string name="b7808_clock_end">Đồng hồ kho – Sau</string>
+    <string name="b7808_seal_no">Số niêm chì</string>
+    <string name="b7808_temperature">Nhiệt độ thực tế (°C)</string>
+    <string name="b7808_density">Tỷ trọng thực tế</string>
+    <string name="b7808_sign_deliverer">Ký: Người giao</string>
+    <string name="b7808_sign_receiver">Ký: Người nhận</string>
+    <string name="b7808_print">In 7808 (phiếu giao nhận)</string>
+    <string name="b7808_sign_save_failed">Không lưu được chữ ký, hãy ký lại.</string>
+    <string name="b7808_invalid_number">Số không hợp lệ.</string>
+    <string name="b7808_clock_end_before_start">Đồng hồ Sau nhỏ hơn đồng hồ Trước, kiểm tra lại.</string>
 </resources>

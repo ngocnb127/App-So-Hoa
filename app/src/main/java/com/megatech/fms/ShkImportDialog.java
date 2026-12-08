@@ -178,7 +178,7 @@ public class ShkImportDialog {
      * Mã sân bay của tài khoản đang đăng nhập, xem {@link ShkImport#loginAirportCode}. Đọc bảng
      * sân bay trong Room nên chỉ gọi ngoài luồng giao diện; offline vẫn tra được.
      */
-    private static String loginAirportCode() {
+    static String loginAirportCode() {
         List<AirportsModel> airports = null;
         try {
             airports = DataHelper.getAirports();

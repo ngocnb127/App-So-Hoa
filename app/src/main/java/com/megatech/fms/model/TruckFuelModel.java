@@ -53,6 +53,31 @@ public class TruckFuelModel extends BaseModel {
     /** Lý do server từ chối phiếu (400/409); còn giá trị thì phiếu không tự gửi lại. */
     private String syncError;
 
+    // Phiếu giao nhận nội bộ BM 78.08 (in từ phiếu 2502). Server chưa có cột: khi kéo về mà
+    // server trả null thì giữ giá trị trên máy, xem B2502LocalFields.
+    /** Số đồng hồ họng xuất của kho lúc bắt đầu mẻ (ClockStart của mẻ Số hoá kho). */
+    private Double shkClockStart;
+    /** Đơn vị đồng hồ họng xuất (Unit của mẻ: LIT / USG). null = không rõ. */
+    private String shkClockUnit;
+    /** Tên kho Số hoá kho, in ở dòng "Đội kho". */
+    private String shkWarehouseName;
+    private String sealNo;
+    private Double actualTemperature;
+    private Double actualDensity;
+    /** Khoá thư mục ảnh/chữ ký của phiếu trên máy ({@code files/bm2502/<khoá>}). */
+    private String documentKey;
+
+    // Phiếu xuất Số hoá kho do server FMS tạo khi lưu phiếu có mẻ
+    // (docs/SPEC-SERVER-BM2502-TAO-PHIEU-XUAT-SHK.md). ShkReportId do app gửi; ba trường còn lại
+    // server ghi, app chỉ đọc.
+    /** Id phiếu hoá nghiệm SHK của bể đã chọn; null khi gõ tay số CNXH. */
+    private Integer shkReportId;
+    private Integer shkNoteId;
+    /** Số phiếu xuất SHK trả về (DeliveryNoteNo). */
+    private String shkDeliveryNoteNo;
+    /** Lỗi tạo/sửa phiếu xuất SHK lần gần nhất; null = không lỗi. */
+    private String shkNoteError;
+
     public TruckFuelModel() {
         TruckModel setting = FMSApplication.getApplication().getSetting();
         this.truckId = setting.getTruckId();
@@ -318,6 +343,101 @@ public class TruckFuelModel extends BaseModel {
 
     public void setSyncError(String syncError) {
         this.syncError = syncError;
+    }
+
+    public Double getShkClockStart() {
+        return shkClockStart;
+    }
+
+    public void setShkClockStart(Double shkClockStart) {
+        this.shkClockStart = shkClockStart;
+    }
+
+    public String getShkClockUnit() {
+        return shkClockUnit;
+    }
+
+    public void setShkClockUnit(String shkClockUnit) {
+        this.shkClockUnit = shkClockUnit;
+    }
+
+    public String getShkWarehouseName() {
+        return shkWarehouseName;
+    }
+
+    public void setShkWarehouseName(String shkWarehouseName) {
+        this.shkWarehouseName = shkWarehouseName;
+    }
+
+    public String getSealNo() {
+        return sealNo;
+    }
+
+    public void setSealNo(String sealNo) {
+        this.sealNo = sealNo;
+    }
+
+    public Double getActualTemperature() {
+        return actualTemperature;
+    }
+
+    public void setActualTemperature(Double actualTemperature) {
+        this.actualTemperature = actualTemperature;
+    }
+
+    public Double getActualDensity() {
+        return actualDensity;
+    }
+
+    public void setActualDensity(Double actualDensity) {
+        this.actualDensity = actualDensity;
+    }
+
+    public Integer getShkReportId() {
+        return shkReportId;
+    }
+
+    public void setShkReportId(Integer shkReportId) {
+        this.shkReportId = shkReportId;
+    }
+
+    public Integer getShkNoteId() {
+        return shkNoteId;
+    }
+
+    public void setShkNoteId(Integer shkNoteId) {
+        this.shkNoteId = shkNoteId;
+    }
+
+    public String getShkDeliveryNoteNo() {
+        return shkDeliveryNoteNo;
+    }
+
+    public void setShkDeliveryNoteNo(String shkDeliveryNoteNo) {
+        this.shkDeliveryNoteNo = shkDeliveryNoteNo;
+    }
+
+    public String getShkNoteError() {
+        return shkNoteError;
+    }
+
+    public void setShkNoteError(String shkNoteError) {
+        this.shkNoteError = shkNoteError;
+    }
+
+    public String getDocumentKey() {
+        return documentKey;
+    }
+
+    public void setDocumentKey(String documentKey) {
+        this.documentKey = documentKey;
+    }
+
+    /** Khoá thư mục ảnh của phiếu; tạo một lần rồi giữ nguyên theo phiếu. */
+    public String ensureDocumentKey() {
+        if (documentKey == null || documentKey.trim().isEmpty())
+            documentKey = java.util.UUID.randomUUID().toString();
+        return documentKey;
     }
 
     /** Bản sao độc lập, giữ nguyên từng trường (kể cả null), để sửa mà không đụng bản gốc. */

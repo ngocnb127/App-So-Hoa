@@ -2152,6 +2152,13 @@ public class DataHelper {
                             // Không ghi lại `item`: đó là bản chụp trước khi gửi, người dùng có thể
                             // đã lưu bản sửa trong lúc gói còn trên đường.
                             boolean settled = requireRepository().markTruckFuelSynced(item, newData.getId());
+                            // Phiếu xuất SHK server tạo khi lưu phiếu có mẻ: số phiếu / lỗi.
+                            requireRepository().applyTruckFuelShkNote(item.getLocalId(), newData);
+                            if (newData.getShkNoteId() != null || newData.getShkNoteError() != null)
+                                Logger.appendLog("B2502", "SHK note localId=" + item.getLocalId()
+                                        + ", noteId=" + newData.getShkNoteId()
+                                        + ", noteNo=" + newData.getShkDeliveryNoteNo()
+                                        + ", error=" + newData.getShkNoteError());
                             Logger.appendLog("B2502", "Synced localId=" + item.getLocalId()
                                     + ", responseId=" + newData.getId()
                                     + (settled ? "" : ", có bản lưu mới trong lúc gửi -> giữ chờ gửi"));

@@ -444,8 +444,14 @@ public final class ShkImport {
         // Số GL của mẻ làm tròn tới gallon (chủ dự án chốt 2026-09-30): 4.003,4 -> 4.003.
         if (form.getAmount() != null)
             model.setAmount(Math.round(form.getAmount()));
-        if (form.getQcNo() != null && !form.getQcNo().trim().isEmpty())
+        if (form.getQcNo() != null && !form.getQcNo().trim().isEmpty()) {
             model.setQcNo(form.getQcNo().trim());
+            model.setShkReportId(form.getShkReportId());
+        }
+        // Số niêm chì gợi ý: chỉ điền khi ô đang trống, người dùng gõ rồi thì giữ.
+        if (form.getSealNumber() != null && !form.getSealNumber().trim().isEmpty()
+                && (model.getSealNo() == null || model.getSealNo().trim().isEmpty()))
+            model.setSealNo(form.getSealNumber().trim());
         if (form.getAccumulateRefuelAmount() != null)
             model.setAccumulateRefuelAmount(form.getAccumulateRefuelAmount());
         if (form.getTruckMeterEnd() != null)
@@ -502,9 +508,11 @@ public final class ShkImport {
             return QcOutcome.KEPT;
         if (!reportNo.isEmpty()) {
             model.setQcNo(reportNo);
+            model.setShkReportId(tank.getLatestReportId());
             return QcOutcome.FILLED;
         }
         model.setQcNo(null);
+        model.setShkReportId(null);
         return QcOutcome.CLEARED;
     }
 
@@ -527,6 +535,7 @@ public final class ShkImport {
                 if (no == null || no.trim().isEmpty())
                     return false;
                 model.setQcNo(no.trim());
+                model.setShkReportId(t.getLatestReportId());
                 return true;
             }
         return false;
@@ -534,8 +543,10 @@ public final class ShkImport {
 
     /** Chọn một phiếu hoá nghiệm khác của bể ("Chọn phiếu khác"). */
     public static void applyReport(TruckFuelModel model, ShkReport report) {
-        if (report != null && report.getCertificateNo() != null && !report.getCertificateNo().trim().isEmpty())
+        if (report != null && report.getCertificateNo() != null && !report.getCertificateNo().trim().isEmpty()) {
             model.setQcNo(report.getCertificateNo().trim());
+            model.setShkReportId(report.getReportId());
+        }
     }
 
     /** Một dòng chọn bể, ví dụ {@code TK-3 · PHN 832 (29/09)}. */
@@ -756,5 +767,28 @@ public final class ShkImport {
         model.setShkDeliveryPersonName(null);
         model.setShkDeliveryPersonCode(null);
         model.setShkClockEnd(null);
+        model.setShkClockStart(null);
+        model.setShkClockUnit(null);
+        model.setShkWarehouseName(null);
+        model.setShkReportId(null);
+    }
+
+    /**
+     * Số đồng hồ kho Trước/Sau và tên kho cho phiếu giao nhận BM 78.08. {@code Form} chỉ trả
+     * ClockEnd, ClockStart nằm ở mẻ ({@code Session}). Người dùng sửa được sau đó.
+     */
+    public static void applySessionExtras(TruckFuelModel model, ShkDeliverySession session,
+                                          List<ShkWarehouse> warehouses) {
+        if (session != null) {
+            if (session.getClockStart() != null)
+                model.setShkClockStart(session.getClockStart());
+            if (model.getShkClockEnd() == null && session.getClockEnd() != null)
+                model.setShkClockEnd(session.getClockEnd());
+            if (session.getUnit() != null && !session.getUnit().trim().isEmpty())
+                model.setShkClockUnit(session.getUnit().trim());
+        }
+        ShkWarehouse w = findWarehouse(warehouses, model.getShkWarehouseId());
+        if (w != null && w.getWarehouseName() != null && !w.getWarehouseName().trim().isEmpty())
+            model.setShkWarehouseName(w.getWarehouseName().trim());
     }
 }

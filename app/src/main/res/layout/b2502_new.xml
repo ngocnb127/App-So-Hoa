@@ -174,6 +174,16 @@
                 android:text="@{mItem.ticketNo}"></TextView>
         </TableRow>
 
+        <TextView
+            android:id="@+id/b2502_new_shk_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#ffffff"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="5dp"
+            android:visibility="gone" />
+
 
         <TableRow
             android:layout_width="match_parent"
@@ -542,6 +552,199 @@
                 android:textIsSelectable="true" />
 
         </TableRow>
+
+        <!-- Phiếu giao nhận nhiên liệu nội bộ BM 78.08: số liệu kho, chữ ký, in. -->
+        <TextView
+            style="?android:attr/textAppearanceMedium"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@color/colorPrimary"
+            android:padding="8dp"
+            android:text="@string/b7808_section"
+            android:textColor="#ffffff"
+            android:textStyle="bold" />
+
+        <TableRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#ffffff"
+            android:padding="5dp">
+
+            <TextView
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:padding="5dp"
+                android:text="@string/b7808_clock_start" />
+
+            <TextView
+                android:id="@+id/b2502_new_clock_start"
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:drawableStart="@drawable/ic_edit"
+                android:focusable="false"
+                android:hint="@string/touch_to_edit"
+                android:padding="5dp"
+                android:text='@{mItem.shkClockStart == null ? "" : String.format("%.0f", mItem.shkClockStart)}' />
+
+            <TextView
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:padding="5dp"
+                android:text="@string/b7808_clock_end" />
+
+            <TextView
+                android:id="@+id/b2502_new_clock_end"
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:drawableStart="@drawable/ic_edit"
+                android:focusable="false"
+                android:hint="@string/touch_to_edit"
+                android:padding="5dp"
+                android:text='@{mItem.shkClockEnd == null ? "" : String.format("%.0f", mItem.shkClockEnd)}' />
+        </TableRow>
+
+        <TableRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#efefef"
+            android:padding="5dp">
+
+            <TextView
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:padding="5dp"
+                android:text="@string/b7808_seal_no" />
+
+            <TextView
+                android:id="@+id/b2502_new_seal_no"
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".75"
+                android:drawableStart="@drawable/ic_edit"
+                android:focusable="false"
+                android:hint="@string/touch_to_edit"
+                android:padding="5dp"
+                android:text="@{mItem.sealNo}" />
+        </TableRow>
+
+        <TableRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#ffffff"
+            android:padding="5dp">
+
+            <TextView
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:padding="5dp"
+                android:text="@string/b7808_temperature" />
+
+            <TextView
+                android:id="@+id/b2502_new_temperature"
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:drawableStart="@drawable/ic_edit"
+                android:focusable="false"
+                android:hint="@string/touch_to_edit"
+                android:padding="5dp"
+                android:text='@{mItem.actualTemperature == null ? "" : String.format("%.2f", mItem.actualTemperature)}' />
+
+            <TextView
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:padding="5dp"
+                android:text="@string/b7808_density" />
+
+            <TextView
+                android:id="@+id/b2502_new_density"
+                style="?android:attr/textAppearanceMedium"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight=".25"
+                android:drawableStart="@drawable/ic_edit"
+                android:focusable="false"
+                android:hint="@string/touch_to_edit"
+                android:padding="5dp"
+                android:text='@{mItem.actualDensity == null ? "" : String.format("%.4f", mItem.actualDensity)}' />
+        </TableRow>
+
+        <!-- Hai chữ ký (người giao, người nhận): ảnh lưu trong files/bm2502/<khoá phiếu>/, xem B2502Files. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#efefef"
+            android:orientation="horizontal"
+            android:padding="5dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <Button
+                    android:id="@+id/b2502_new_sign_deliverer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/b7808_sign_deliverer" />
+
+                <ImageView
+                    android:id="@+id/b2502_new_sign_deliverer_img"
+                    android:layout_width="160dp"
+                    android:layout_height="80dp"
+                    android:contentDescription="@string/b7808_sign_deliverer"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <Button
+                    android:id="@+id/b2502_new_sign_receiver"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/b7808_sign_receiver" />
+
+                <ImageView
+                    android:id="@+id/b2502_new_sign_receiver_img"
+                    android:layout_width="160dp"
+                    android:layout_height="80dp"
+                    android:contentDescription="@string/b7808_sign_receiver"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/b2502_new_print_7808"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            android:text="@string/b7808_print" />
     </LinearLayout>
 </ScrollView>
 </layout>

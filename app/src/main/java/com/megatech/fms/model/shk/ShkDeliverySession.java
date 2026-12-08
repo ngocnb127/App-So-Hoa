@@ -36,6 +36,8 @@ public class ShkDeliverySession {
     public Double getGrossQuality() { return grossQuality; }
     public String getUnit() { return unit; }
     public Double getGallon() { return gallon; }
+    public Double getClockStart() { return clockStart; }
+    public Double getClockEnd() { return clockEnd; }
     public Boolean getHasDeliveryNote() { return hasDeliveryNote; }
     public String getCertificateNo() { return certificateNo; }
     public Integer getTankId() { return tankId; }

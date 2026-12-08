@@ -118,6 +118,12 @@ public final class DataRetention {
             Logger.appendLog(LOG_TAG, "Dọn file lỗi: " + ex.getMessage());
         }
 
+        try {
+            purgeB2502Folders(context, db, cutoff, result);
+        } catch (Exception ex) {
+            Logger.appendLog(LOG_TAG, "Dọn thư mục BM2502 lỗi: " + ex.getMessage());
+        }
+
         // Chỉ ghi log khi THỰC SỰ có xoá. Lượt dọn chạy mỗi chu kỳ đồng bộ (~30 giây) và
         // tuyệt đại đa số là không có gì để xoá; ghi log mọi lượt sẽ thêm ~2.880 dòng vô
         // nghĩa mỗi ngày mỗi xe, đúng loại nhiễu làm chìm mất những dòng đáng đọc.
@@ -182,6 +188,49 @@ public final class DataRetention {
 
             if (file.delete()) result.filesDeleted++;
             else Logger.appendLog(LOG_TAG, "Không xoá được " + file.getName());
+        }
+    }
+
+    /**
+     * Thư mục ảnh/chữ ký của phiếu 2502 ({@code files/bm2502/<DocumentKey>}). Ảnh chưa gửi lên
+     * server (chưa có API), nên giữ chừng nào phiếu còn trong máy; chỉ xoá thư mục quá hạn mà
+     * không còn phiếu nào trỏ tới (phiếu đã bị dọn ở {@link #purgeTables}).
+     */
+    private static void purgeB2502Folders(Context context, AppDatabase db, long cutoff, Result result) {
+        if (context == null) return;
+        File root = com.megatech.fms.helpers.B2502Files.root(context);
+        File[] dirs = root.listFiles();
+        if (dirs == null || dirs.length == 0) return;
+
+        Set<String> keys = new HashSet<>();
+        for (com.megatech.fms.data.entity.TruckFuel item : db.truckFuelDao().getAll()) {
+            String key = jsonString(item.getJsonData(), "DocumentKey");
+            if (key != null) keys.add(com.megatech.fms.helpers.B2502Files.directory(context, key).getName());
+        }
+
+        for (File dir : dirs) {
+            if (!dir.isDirectory() || dir.lastModified() >= cutoff) continue;
+            if (keys.contains(dir.getName())) {
+                result.filesKept++;
+                continue;
+            }
+            File[] files = dir.listFiles();
+            if (files != null)
+                for (File f : files)
+                    if (f.delete()) result.filesDeleted++;
+            if (!dir.delete()) Logger.appendLog(LOG_TAG, "Không xoá được thư mục " + dir.getName());
+        }
+    }
+
+    private static String jsonString(String json, String key) {
+        if (json == null || json.isEmpty()) return null;
+        try {
+            com.google.gson.JsonElement parsed = com.google.gson.JsonParser.parseString(json);
+            if (!parsed.isJsonObject()) return null;
+            com.google.gson.JsonElement value = parsed.getAsJsonObject().get(key);
+            return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
+        } catch (RuntimeException ignored) {
+            return null;
         }
     }
 

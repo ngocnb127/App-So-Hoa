@@ -728,11 +728,44 @@ public class DataRepository {
             } else if (!local.isLocalModified() && !isRejectedTruckFuel(local)) {
                 // Bản bị server từ chối giữ nguyên trong máy cho tới khi người dùng sửa và lưu lại.
                 remote.setLocalId(local.getLocalId());
+                keepLocalTruckFuelFields(local, remote);
                 db.truckFuelDao().update(remote);
             }
         });
     }
 
+
+    /**
+     * Ghi kết quả phiếu xuất SHK (số phiếu, lỗi) từ response POST vào phiếu trên máy. Không
+     * đổi cờ chờ gửi: đây là trường server ghi, gửi lại cũng bị bỏ qua.
+     */
+    public void applyTruckFuelShkNote(int localId, TruckFuelModel response) {
+        db.runInTransaction(() -> {
+            TruckFuel current = db.truckFuelDao().get(0, localId);
+            if (current == null || current.getJsonData() == null)
+                return;
+            TruckFuelModel model = current.toTruckFuelModel();
+            if (!com.megatech.fms.helpers.B2502LocalFields.applyServerNote(model, response))
+                return;
+            current.setJsonData(model.toJson());
+            current.setTicketNo(model.getTicketNo());
+            db.truckFuelDao().update(current);
+        });
+    }
+
+    /** Giữ các ô server chưa lưu (niêm chì, nhiệt độ, tỷ trọng…), xem B2502LocalFields. */
+    private static void keepLocalTruckFuelFields(TruckFuel local, TruckFuel remote) {
+        try {
+            if (local.getJsonData() == null || remote.getJsonData() == null) return;
+            TruckFuelModel localModel = local.toTruckFuelModel();
+            TruckFuelModel remoteModel = remote.toTruckFuelModel();
+            com.megatech.fms.helpers.B2502LocalFields.keepLocal(localModel, remoteModel);
+            remote.setJsonData(remoteModel.toJson());
+        } catch (RuntimeException ex) {
+            // Payload hỏng: lấy nguyên bản server như trước đây, không chặn lượt đồng bộ.
+            com.megatech.fms.helpers.Logger.appendLog("B2502", "keepLocal lỗi: " + ex.getMessage());
+        }
+    }
 
     public List<TruckFuel> getModifiedTruckFuel() {
 

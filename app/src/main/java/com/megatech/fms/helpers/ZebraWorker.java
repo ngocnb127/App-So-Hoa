@@ -413,7 +413,20 @@ public class ZebraWorker {
         runOnPrinterThreadAndWait(() -> doPrintForm(documentName, zpl));
     }
 
+    /**
+     * Như {@link #printForm} nhưng nạp trước các ảnh chữ ký vào máy in.
+     *
+     * @param images tên GRF trên máy in → đường dẫn ảnh; ảnh thiếu thì phần đó để ký tay
+     */
+    public void printFormWithImages(String documentName, String zpl, java.util.Map<String, String> images) {
+        runOnPrinterThreadAndWait(() -> doPrintForm(documentName, zpl, images));
+    }
+
     private void doPrintForm(String documentName, String zpl) {
+        doPrintForm(documentName, zpl, null);
+    }
+
+    private void doPrintForm(String documentName, String zpl, java.util.Map<String, String> images) {
         currentDocument = documentName;
         if (!ensureConnection()) {
             onConnectionError(PrintDiagnostics.Stage.CONNECT,
@@ -423,6 +436,11 @@ public class ZebraWorker {
         try {
             openConnection();
             if (!preparePrinter()) return;
+            if (images != null && !images.isEmpty()) {
+                ZebraPrinter zebraPrinter = ZebraPrinterFactory.getInstance(con);
+                for (java.util.Map.Entry<String, String> e : images.entrySet())
+                    storeSignature(zebraPrinter, e.getKey(), e.getValue());
+            }
             print(zpl);
             con.close();
             onSuccess();

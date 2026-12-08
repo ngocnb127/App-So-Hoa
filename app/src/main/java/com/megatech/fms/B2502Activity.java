@@ -24,7 +24,13 @@ import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
 
+import com.megatech.fms.helpers.B2502Printer;
 import com.megatech.fms.helpers.DataHelper;
+import com.megatech.fms.helpers.ZebraWorker;
+import com.megatech.fms.model.AirportsModel;
+import com.megatech.fms.model.TruckModel;
+import java.util.HashMap;
+import java.util.Map;
 import com.megatech.fms.helpers.DateUtils;
 import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.model.RefuelItemData;
@@ -95,6 +101,10 @@ public class B2502Activity extends UserBaseActivity implements OnClickListener, 
                 break;
             case R.id.btnDelete:
                 openDelete();
+                break;
+
+            case R.id.btnPrint2502:
+                print2502();
                 break;
 
             case R.id.b2502_date:
@@ -185,6 +195,95 @@ public class B2502Activity extends UserBaseActivity implements OnClickListener, 
     }
 
     public List<UserModel> userList = null;
+
+    // ------------------------------------------------------------------ in
+
+    private ZebraWorker zebra;
+
+    /** In BM 25.02 của ngày đang chọn: mọi phiếu của xe trong ngày, theo mẫu giấy. */
+    private void print2502() {
+        if (!BuildConfig.THERMAL_PRINTER) {
+            showInfoMessage(R.string.printer_nhiet);
+            return;
+        }
+        List<TruckFuelModel> forms = truckFuelModels == null ? new ArrayList<>() : new ArrayList<>(truckFuelModels);
+        if (forms.isEmpty()) {
+            showInfoMessage(R.string.b2502_print_empty);
+            return;
+        }
+        final Date day = selectedDate;
+        setProgressDialog();
+        new Thread(() -> {
+            B2502Printer.Options options = printOptions();
+            String zpl = B2502Printer.create2502(forms, day, options);
+            Logger.appendLog("B2502", "In BM 25.02 ngày " + DateUtils.formatDate(day, "dd/MM/yyyy")
+                    + ", " + forms.size() + " phiếu");
+            printer().printForm("BM 25.02", zpl);
+        }, "B2502-Print").start();
+    }
+
+    /**
+     * Thông tin chung của bản in (công ty, chi nhánh, sân bay, xe, tên nhân viên). Đọc bảng sân
+     * bay trong Room nên chỉ gọi trên luồng nền.
+     */
+    B2502Printer.Options printOptions() {
+        TruckModel setting = currentApp.getSetting();
+        B2502Printer.Options options = new B2502Printer.Options()
+                .truckNo(currentApp.getTruckNo())
+                .truckCapacity(setting != null ? setting.getCapacity() : 0)
+                .zq520(setting != null
+                        && setting.getThermalPrinterType() == TruckModel.THERMAL_PRINTER_TYPE.ZQ520);
+        if (currentUser != null && currentUser.getInvoiceName() != null)
+            options.companyName(currentUser.getInvoiceName());
+
+        String code = null;
+        try {
+            code = ShkImportDialog.loginAirportCode();
+            if (code != null)
+                for (AirportsModel a : DataHelper.getAirports())
+                    if (a.getCode() != null && code.equalsIgnoreCase(a.getCode().trim())) {
+                        options.branchName(a.getBranch());
+                        break;
+                    }
+        } catch (Exception ex) {
+            Logger.appendLog("B2502", "Tra sân bay để in lỗi: " + ex.getMessage());
+        }
+        options.airport(code == null ? "" : code);
+
+        Map<Integer, String> names = new HashMap<>();
+        if (userList != null)
+            for (UserModel u : userList)
+                names.put(u.getId(), u.getName());
+        options.operatorNames(names);
+        return options;
+    }
+
+    /** Máy in dùng chung cho màn danh sách và phiếu đang mở (một kết nối Bluetooth). */
+    ZebraWorker printer() {
+        if (zebra == null) {
+            zebra = new ZebraWorker(this);
+            zebra.setStateListener(new ZebraWorker.ZebraStateListener() {
+                @Override
+                public void onConnectionError() {
+                    runOnUiThread(() -> {
+                        closeProgressDialog();
+                        showErrorMessage(R.string.b2502_print_failed);
+                    });
+                }
+
+                @Override
+                public void onError() {
+                    onConnectionError();
+                }
+
+                @Override
+                public void onSuccess() {
+                    runOnUiThread(() -> closeProgressDialog());
+                }
+            });
+        }
+        return zebra;
+    }
 
     /** Số phiếu hoá nghiệm sau khi xoá, tính trên luồng nền. */
     private String qcNoAfterDelete;

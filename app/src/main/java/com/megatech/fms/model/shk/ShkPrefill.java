@@ -30,6 +30,10 @@ public class ShkPrefill {
         private Double accumulateRefuelAmount;
         private Double truckMeterEnd;
         private Double shkClockEnd;
+        /** Số niêm chì gợi ý (SHK: số niêm gần nhất của kho + 1); null = không gợi ý. */
+        private String sealNumber;
+        /** Id phiếu hoá nghiệm khớp QCNo của mẻ. */
+        private Integer shkReportId;
 
         public Integer getDeliverySessionId() { return deliverySessionId; }
         public Double getAmount() { return amount; }
@@ -46,6 +50,8 @@ public class ShkPrefill {
         public Double getAccumulateRefuelAmount() { return accumulateRefuelAmount; }
         public Double getTruckMeterEnd() { return truckMeterEnd; }
         public Double getShkClockEnd() { return shkClockEnd; }
+        public String getSealNumber() { return sealNumber; }
+        public Integer getShkReportId() { return shkReportId; }
     }
 
     public static class Warning {
