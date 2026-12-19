@@ -515,7 +515,7 @@ public class RefuelFlowMultiTruckTest {
         assertBlocked("tỉ trọng ngoài khoảng cho phép (dưới)", item -> item.setDensity(0.70));
         assertBlocked("nhiệt độ ngoài khoảng cho phép", item -> item.setManualTemperature(45));
         assertBlocked("nhiệt độ ngoài khoảng cho phép (dưới)",
-                item -> item.setManualTemperature(10));
+                item -> item.setManualTemperature(9.9));
         assertBlocked("số tàu bay bỏ trống", item -> item.setAircraftCode("  "));
         assertBlocked("loại tàu bay bỏ trống", item -> item.setAircraftType(""));
         assertBlocked("chặng bay bỏ trống", item -> item.setRouteName(""));

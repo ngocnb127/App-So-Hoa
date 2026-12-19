@@ -609,7 +609,18 @@ public class RefuelFlowOtherTruckTest {
     public void nt3NhietDoNgoaiKhoangVanBiChan() {
         RefuelItemData item = receiptReady();
         item.setManualTemperature(9.0);
-        assertReceiptRejected("nhiệt độ 9°C ngoài khoảng 15–40", item);
+        assertReceiptRejected("nhiệt độ 9°C ngoài khoảng 10–40", item);
+    }
+
+    /** Biên khoảng nhiệt độ dùng chung cho các ô nhập và khâu xuất phiếu: 10–40°C. */
+    @Test
+    public void bienKhoangNhietDo() {
+        assertTrue(ReceiptModel.isValidTemperature(10));
+        assertTrue(ReceiptModel.isValidTemperature(12.5));
+        assertTrue(ReceiptModel.isValidTemperature(40));
+        assertFalse(ReceiptModel.isValidTemperature(9.99));
+        assertFalse(ReceiptModel.isValidTemperature(40.01));
+        assertFalse(ReceiptModel.isValidTemperature(0));
     }
 
     /** NT3: chặng bay sai định dạng ba ký tự sân bay vẫn bị chặn. */

@@ -439,8 +439,8 @@ public class RefuelFlowOwnTruckTest {
         assertTrue("tỉ trọng ngoài 0.72–0.86 phải bị chặn",
                 body.contains("mItem.getDensity()< 0.72")
                         && body.contains("mItem.getDensity() >0.86"));
-        assertTrue("nhiệt độ chưa nhập phải bị chặn",
-                body.contains("mItem.getManualTemperature()<=0"));
+        assertTrue("nhiệt độ chưa nhập hoặc ngoài 10–40°C phải bị chặn",
+                body.contains("!ReceiptModel.isValidTemperature(mItem.getManualTemperature())"));
         assertTrue("sản lượng âm phải bị chặn",
                 body.contains("mItem.getRealAmount()<0"));
         assertTrue("sản lượng phải bằng đồng hồ cuối trừ đồng hồ đầu",

@@ -27,6 +27,14 @@ import java.util.concurrent.FutureTask;
 
 public class ReceiptModel extends BaseModel {
 
+    /** Khoảng nhiệt độ thực tế được phép nhập và xuất phiếu (°C). */
+    public static final double MIN_TEMPERATURE = 10;
+    public static final double MAX_TEMPERATURE = 40;
+
+    public static boolean isValidTemperature(double t) {
+        return t >= MIN_TEMPERATURE && t <= MAX_TEMPERATURE;
+    }
+
     public static ReceiptModel createReceipt(List<RefuelItemData> refuels) {
         return createReceipt(refuels,null, false, null,false);
     }
@@ -162,12 +170,12 @@ public class ReceiptModel extends BaseModel {
             }
 
             double temp = item.getManualTemperature();
-            if (temp < 15 || temp > 40) {
+            if (!isValidTemperature(temp)) {
                 throw buildItemException(
                         item,
                         String.format(Locale.US,
-                                "nhiệt độ %.1f°C không hợp lệ, chỉ cho phép từ 15°C đến 40°C",
-                                temp)
+                                "nhiệt độ %.1f°C không hợp lệ, chỉ cho phép từ %.0f°C đến %.0f°C",
+                                temp, MIN_TEMPERATURE, MAX_TEMPERATURE)
                 );
             }
 

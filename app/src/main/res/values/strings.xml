@@ -531,7 +531,7 @@
     <string name="refresh">C.nhật</string>
     <string name="update_start_meter">Cập nhật số đồng hồ bắt đầu</string>
     <string name="update_end_meter">Cập nhật số đồng hồ kết thúc</string>
-    <string name="invalid_temperature">Nhiệt độ phải lớn hơn 0.</string>
+    <string name="invalid_temperature">Nhiệt độ phải từ 10°C đến 40°C.</string>
     <string name="invalid_real_amount"><![CDATA[Sản lượng thực tế không được âm]]></string>
     <string name="warn_zero_amount_no_receipt">Mẻ không có sản lượng đã được ghi nhận. Lưu ý: mẻ này sẽ KHÔNG xuất được phiếu.</string>
     <string name="invalid_start_end_meter">Số đồng hồ bắt đầu/kết thúc không hợp lý.</string>

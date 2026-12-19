@@ -3388,6 +3388,18 @@ public class RefuelPreviewActivity extends UserBaseActivity implements View.OnCl
                                 break;
                             case R.id.refuel_preview_Temperature:
                                 double t = numberFormat.parse(m_Text).doubleValue();
+                                if (!ReceiptModel.isValidTemperature(t)) {
+                                    new AlertDialog.Builder(context)
+                                            .setTitle(R.string.error_data)
+                                            .setMessage(R.string.invalid_temperature)
+                                            .setIcon(R.drawable.ic_error)
+                                            .setPositiveButton("OK", (dialog1, which) -> {
+                                                dialog1.dismiss();
+                                            })
+                                            .create()
+                                            .show();
+                                    return false;
+                                }
                                 refuelData.setManualTemperature(t);
                                 //((TextView)findViewById(R.id.refuel_preview_Temperature)).setText(String.format("%.2f",refuelData.getManualTemperature()));
 

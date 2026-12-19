@@ -58,6 +58,7 @@ import com.megatech.fms.helpers.LCRWorker;
 import com.megatech.fms.helpers.Logger;
 import com.megatech.fms.helpers.RefuelTimeValidator;
 import com.megatech.fms.helpers.ScreenshotAPI;
+import com.megatech.fms.model.ReceiptModel;
 import com.megatech.fms.model.RefuelItemData;
 import com.megatech.fms.model.UserModel;
 
@@ -295,7 +296,12 @@ public class RefuelDetailConfirmActivity extends UserBaseActivity implements Vie
                     mItem.setDensity(d);
                     break;
                 case R.id.refuel_confirm_Temperature:
-                    mItem.setManualTemperature(numberFormat.parse(m_Text).doubleValue());
+                    double t = numberFormat.parse(m_Text).doubleValue();
+                    if (!ReceiptModel.isValidTemperature(t)) {
+                        this.showErrorMessage(R.string.error_data, R.string.invalid_temperature, R.drawable.ic_error);
+                        return false;
+                    }
+                    mItem.setManualTemperature(t);
                     break;
                 case R.id.refuel_confirm_qc_no:
                     mItem.setQualityNo(m_Text);
@@ -508,7 +514,7 @@ public class RefuelDetailConfirmActivity extends UserBaseActivity implements Vie
     private void save() {
         if (mItem.getDensity()< 0.72 ||  mItem.getDensity() >0.86)
             showErrorMessage(R.string.invalid_density);
-        else if(mItem.getManualTemperature()<=0)
+        else if(!ReceiptModel.isValidTemperature(mItem.getManualTemperature()))
             showErrorMessage(R.string.invalid_temperature);
         // Mẻ 0 lít KHÔNG còn bị chặn ở đường GHI NHẬN. Xe đã ra hiện trường, đã tiếp cận
         // nhưng không nạp (chuyến huỷ, khách không lấy) là sự kiện có thật cần ghi lại; chặn

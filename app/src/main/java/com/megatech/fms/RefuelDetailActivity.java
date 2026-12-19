@@ -53,6 +53,7 @@ import com.megatech.fms.model.AirportsModel;
 import com.megatech.fms.model.LCRDataModel;
 import com.megatech.fms.model.LogEntryModel;
 import com.megatech.fms.model.REFUEL_ITEM_STATUS;
+import com.megatech.fms.model.ReceiptModel;
 import com.megatech.fms.model.RefuelItemData;
 import com.megatech.fms.model.TruckModel;
 import com.megatech.fms.model.UserModel;
@@ -1189,8 +1190,13 @@ public class RefuelDetailActivity extends UserBaseActivity implements View.OnCli
                         mItem.setDensity(d);
                     break;
                 case R.id.refuelitem_detail_Temperature:
-                    mItem.setManualTemperature(numberFormat.parse(m_Text).doubleValue());
-                    mItem.setTemperature(numberFormat.parse(m_Text).doubleValue());
+                    double t = numberFormat.parse(m_Text).doubleValue();
+                    if (!ReceiptModel.isValidTemperature(t)) {
+                        showErrorMessage(R.string.error_data, R.string.invalid_temperature, R.drawable.ic_error);
+                        return false;
+                    }
+                    mItem.setManualTemperature(t);
+                    mItem.setTemperature(t);
                     break;
 
                 case R.id.refuelitem_detail_parking:
@@ -2077,6 +2083,7 @@ public class RefuelDetailActivity extends UserBaseActivity implements View.OnCli
     static final String PROBLEM_AMOUNT = "AMOUNT";
     static final String PROBLEM_START_METER = "START_METER";
     static final String PROBLEM_END_METER = "END_METER";
+    static final String PROBLEM_TEMPERATURE = "TEMPERATURE";
 
     /**
      * Liệt kê ĐÚNG những ô sai của hộp nhập tay sau Dừng khẩn.
@@ -2101,6 +2108,8 @@ public class RefuelDetailActivity extends UserBaseActivity implements View.OnCli
                 return R.string.real_amount;
             case PROBLEM_START_METER:
                 return R.string.start_meter;
+            case PROBLEM_TEMPERATURE:
+                return R.string.invalid_temperature;
             default:
                 return R.string.end_meter;
         }
@@ -2183,6 +2192,8 @@ public class RefuelDetailActivity extends UserBaseActivity implements View.OnCli
                 }
                 java.util.List<String> problems = manualInputProblems(
                         mItem.getRealAmount(), mItem.getStartNumber(), mItem.getEndNumber());
+                if (!ReceiptModel.isValidTemperature(mItem.getManualTemperature()))
+                    problems.add(PROBLEM_TEMPERATURE);
                 if (!problems.isEmpty()) {
                     // Hộp báo lỗi cũ KHÔNG có nút nào và không nói ô nào sai: người dùng chỉ
                     // còn cách chạm ra ngoài để đoán. Nay có nút OK và chỉ đúng ô phải sửa.
